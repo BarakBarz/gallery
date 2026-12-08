@@ -6,10 +6,11 @@
  *
  * Owns: keys held, the look drag, the joystick vector, picking, the nail position, the view toggle.
  * Must not: change saved state directly (menus in art-menu.js do).
- * Depends on: global THREE, state.js, world.js, art-menu.js, room-panel.js, dom.js.
+ * Depends on: global THREE, state.js, world.js, artworks.js (streaming), art-menu.js, room-panel.js, dom.js.
  */
 
 import { openMenu, placeCarriedPedestal } from './art-menu.js';
+import { updateStreaming } from './artworks.js';
 import { IS_COARSE_POINTER, byId } from './dom.js';
 import { deleteSelectedRoom } from './room-panel.js';
 import { session } from './state.js';
@@ -44,6 +45,8 @@ const THIRD_PERSON_DISTANCE_M = 3;
 const CAMERA_MARGIN_M = 0.2;
 /** Lights are re-assigned to rooms every this many frames (cheap enough, not every frame). */
 const LIGHT_UPDATE_FRAMES = 20;
+/** Time between checks of what to load near the visitor, milliseconds. Time, not frames: slow phones have few frames. */
+const STREAMING_UPDATE_MS = 500;
 
 /** @type {Record<string, boolean>} Keys currently held, by KeyboardEvent.code. */
 const keysDown = {};
@@ -52,6 +55,7 @@ const joystick = { x: 0, z: 0 };
 /** @type {null | {x: number, y: number, moved: boolean, longPressed: boolean, timer?: number}} Current look drag on the 3D canvas. */
 let lookDrag = null;
 let frameCount = 0;
+let lastStreamingUpdate = 0;
 const raycaster = new THREE.Raycaster();
 
 /**
@@ -289,6 +293,10 @@ export function updateGalleryFrame(dt) {
   if (canStand(player.x, player.z + vz)) player.z += vz;
   if (length > 0.05) avatar.rotation.y = Math.atan2(vx, vz);
   if (++frameCount % LIGHT_UPDATE_FRAMES === 0) updateRoomLights();
+  if (performance.now() - lastStreamingUpdate >= STREAMING_UPDATE_MS) {
+    lastStreamingUpdate = performance.now();
+    updateStreaming();
+  }
   avatar.visible = session.thirdPerson;
   avatar.position.set(player.x, 0, player.z);
   if (session.thirdPerson) {

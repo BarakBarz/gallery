@@ -1,6 +1,6 @@
 # Data model
 
-All shapes below are what the app holds in memory and, today, saves to IndexedDB (database `gal`, object store `k`, key `s`; see `site/src/storage/local.js`). Phase 3 stores the same JSON in Supabase (see `supabase/migrations/0001_init.sql`). The same shapes are defined once in code as JSDoc typedefs in `site/src/state.js` (`GalleryState`, `Room`, `Door`, `Layout`, `Work`, `Artwork`, `Pedestal`). Keep this file and those typedefs in sync.
+All shapes below are what the app holds in memory. In local-only mode it saves them to IndexedDB (database `gal`, object store `k`, key `s`; see `site/src/storage/local.js`). In cloud mode (Phase 3) the same JSON lives in Supabase (`supabase/migrations/0001_init.sql` and `0003_storage_sync.sql`), see "Database" below. The same shapes are defined once in code as JSDoc typedefs in `site/src/state.js` (`GalleryState`, `Room`, `Door`, `Layout`, `Work`, `Artwork`, `Pedestal`). Keep this file and those typedefs in sync.
 
 The short field names (`w`, `a`, `p`, `L`, `k`, `n`...) are what existing users already have saved. Code uses descriptive variable names, but the saved field names stay as they are; renaming one needs a migration in `migrateSavedState`.
 
@@ -12,7 +12,7 @@ The short field names (`w`, `a`, `p`, `L`, `k`, `n`...) are what existing users 
 | `a` | `Artwork[]` | Works hung on walls |
 | `p` | `Pedestal[]` | Pedestals, with or without a model |
 | `L` | `Layout` | Rooms and doors |
-| `q` | `0 \| 1 \| 2` | Graphics quality, per device (stays local in the cloud version) |
+| `q` | `0 \| 1 \| 2` | Graphics quality, per device. Cloud mode keeps it in `localStorage` key `gallery-quality`, never in the database |
 
 ## Layout
 
@@ -43,7 +43,12 @@ The short field names (`w`, `a`, `p`, `L`, `k`, `n`...) are what existing users 
 | `y` | string | Year or age, free text |
 | `t` | `'i' \| 'g'` | Image or GLB model. The cloud table calls this `kind` (`image` or `model`) |
 | `r` | number | Width divided by height, images only |
-| `d` | string or ArrayBuffer | Local mode: data URL (image) or the GLB bytes. Cloud mode: replaced by file paths |
+| `d` | string or ArrayBuffer | Local-only mode only: data URL (image, JPEG up to 1400 px) or the GLB bytes |
+| `path` | string | Cloud mode only: object path of the file in bucket `gallery` |
+| `thumb` | string | Cloud mode only, images: object path of the 400 px thumbnail |
+| `bytes`, `thumbBytes` | number | Cloud mode only: stored sizes, for the download budget |
+
+A cloud work never has `d`; a local work never has `path`. Code that shows a work asks `media.js` instead of reading either field.
 
 ## Artwork (hung on a wall)
 
@@ -81,8 +86,33 @@ With a backend configured, supabase-js keeps the signed-in session in `localStor
 
 ## Database (Supabase)
 
-Tables, functions and policies are in `supabase/migrations/0001_init.sql`, with a `comment on` for each one. `0002_api_grants.sql` gives signed-in users (`authenticated`) table rights on `gallery`, `works`, `viewers` and `invites`, so their requests reach the RLS policies; `admins` gets none. Roles come from `public.admins` (by `auth.users` id) and `public.viewers` (by lower-case verified email); `my_role()` returns `admin`, `viewer` or `none`. In Phase 2 the app only calls `my_role()`; the `gallery` and `works` tables are written from Phase 3.
+Tables, functions and policies are in `supabase/migrations/0001_init.sql`, with a `comment on` for each one. `0002_api_grants.sql` gives signed-in users (`authenticated`) table rights on `gallery`, `works`, `viewers` and `invites`, so their requests reach the RLS policies; `admins` gets none. Roles come from `public.admins` (by `auth.users` id) and `public.viewers` (by lower-case verified email); `my_role()` returns `admin`, `viewer` or `none`. `0003_storage_sync.sql` adds what Phase 3 needs (below).
+
+**`gallery`** (one row, `id = 1`)
+| Column | Holds |
+|---|---|
+| `layout`, `artworks`, `pedestals` | `S.L`, `S.a`, `S.p` as JSON, the shapes above |
+| `v` | Shape version, `1` (see Versioning) |
+| `updated_at` | Set by the trigger `gallery_touch_updated_at` on every insert and update, never by the client. A save updates only `where updated_at =` the value the device built on; no row updated means another device saved first (a conflict). |
+
+**`works`** (one row per work): `id` (= `Work.id`), `name` (`n`), `year` (`y`), `kind` (`image` / `model` for `t` = `i` / `g`), `path`, `thumb_path` (`thumb`), `ratio` (`r`), `bytes`, `thumb_bytes` (`thumbBytes`), `created_at` (the list is read oldest first). Mapping in `workFromRow` / `workToRow` (`cloud-rules.js`).
+
+**Bucket `gallery`** (private): `works/<work id>/<content hash>.<ext>`. The hash is the first 128 bits of SHA-256 of the stored bytes, hex. Images: `.webp` (or `.jpg` where the browser cannot encode WebP), at most 1600 px and about 300 KB, plus a second file, the 400 px thumbnail. Models: `.glb`, stored as uploaded, type `model/gltf-binary`. A path never changes content, which is what lets every cache key on it. Uploaded with a one-year `Cache-Control`.
+
+Invariants: every `artworks[].w` and `pedestals[].m` should name a `works` row (missing ones are skipped when drawing). When a work is deleted, the gallery row is saved first (without it), then the row, then its files.
+
+## On this device (cloud mode)
+
+| Where | Key | Holds | Removed |
+|---|---|---|---|
+| IndexedDB `gal-cloud`, store `k`, key `s` | | Offline copy: `{email, role, baseUpdatedAt, dirty, data: {L, a, p}, works}` (typedef `OfflineCopy` in `cloud-rules.js`). `dirty` means edits not yet in the cloud; `baseUpdatedAt` is the cloud version they build on. Used only for the same `email`. | On sign-out |
+| Cache Storage `gallery-files-v1` | `https://gallery-files.invalid/<object path>` | Every file downloaded or uploaded on this device. The host can never resolve; it is only a key. | On sign-out |
+| `localStorage` | `gallery-quality` | `0`, `1` or `2` | Never (not private) |
+
+IndexedDB `gal` (local-only mode) is read in cloud mode only by the migration button, and never written or deleted there.
 
 ## Versioning
 
-There is no schema version field yet. `migrateSavedState(saved)` in `state.js` upgrades older saves on every load: it fills missing room styles, gives artworks and pedestals without `rid` the nearest room, removes the legacy pedestal flag `up`, defaults a missing work year to `''`, and strips file extensions from old image names. It is unit tested in `tests/unit/state.test.js`. Add `v` to the saved state and the cloud `gallery` row in Phase 3, when the gallery is first written to the cloud, and branch on it inside `migrateSavedState`. (Phase 2 writes no gallery data to the cloud, so there was nothing to version yet.)
+`migrateSavedState(saved)` in `state.js` upgrades older saves on every load: it fills missing room styles, gives artworks and pedestals without `rid` the nearest room, removes the legacy pedestal flag `up`, defaults a missing work year to `''`, and strips file extensions from old image names. It is unit tested in `tests/unit/state.test.js`. Cloud rows go through the same function (via `savedShapeFromRow`), so a row and a local save are upgraded alike.
+
+The cloud row carries `v` (`GALLERY_SHAPE_VERSION` in `cloud-rules.js`, currently `1`); every save writes the current value. When the shape changes: raise the constant, and branch on the old `v` inside the load path before `migrateSavedState`. Local saves in `gal` have no `v` and are treated as version 1.

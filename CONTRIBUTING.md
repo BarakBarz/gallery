@@ -18,6 +18,7 @@ npm test                                # unit tests (node --test, tests/unit/)
 npm run serve &                         # static server on port 8080
 python3 tests/smoke.py http://localhost:8080/    # browser smoke test (always local-only mode)
 python3 tests/gate.py http://localhost:8080/     # sign-in screens against a fake Supabase
+python3 tests/cloud.py http://localhost:8080/    # cloud storage, sync, migration against a fake Supabase (needs pillow)
 PGURL=postgres://... supabase/tests/run_local.sh # migrations + security checks, THROWAWAY Postgres only
 ```
 `npm run format` fixes formatting. CI runs all of the above before every deploy (`.github/workflows/pages.yml`).

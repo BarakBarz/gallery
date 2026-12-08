@@ -6,12 +6,13 @@
  * Owns: the order of "after a change" steps. Every module that changes state calls one of these
  * instead of repeating the steps.
  * Must not: contain editing rules (those are in edit.js) or build UI.
- * Depends on: state.js, history.js, storage/local.js, world.js, artworks.js, panels.js, room-panel.js.
+ * Depends on: state.js, history.js, storage/local.js, cloud-sync.js, world.js, artworks.js, panels.js, room-panel.js.
  * UI modules import this one and it imports them back; that is safe because every call happens
  * at runtime, never while modules are loading.
  */
 
 import { rebuildArtworks } from './artworks.js';
+import { requestCloudSave } from './cloud-sync.js';
 import { parseSnapshot, recordChange, redoStep, takeSnapshot, undoStep } from './history.js';
 import { closePanels } from './panels.js';
 import { renderRoomPanel } from './room-panel.js';
@@ -20,12 +21,14 @@ import { saveState } from './storage/local.js';
 import { buildWorld, fixPlayerPosition, nailMarker } from './world.js';
 
 /**
- * Save the whole state to this browser. Fire and forget.
+ * Save after a change. Local-only mode: the whole state to this browser at once. Cloud mode:
+ * to this device's copy at once and to the cloud 1.5 s after the last change. Fire and forget.
  *
  * @returns {void}
  */
 export function save() {
-  saveState(state);
+  if (session.cloud) requestCloudSave();
+  else saveState(state);
 }
 
 /**

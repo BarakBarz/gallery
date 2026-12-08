@@ -6,7 +6,7 @@
  * Owns: the plan canvas (#pv), its view (center and scale), drag and pinch gestures, the tool
  * choice, the snap toggle, entering and leaving plan mode.
  * Must not: contain editing rules (edit.js does the math) or the room properties panel (room-panel.js).
- * Depends on: state.js, edit.js, layout.js, app.js, panels.js, room-panel.js, world.js, artworks.js, dom.js.
+ * Depends on: state.js, edit.js, layout.js, app.js, panels.js, room-panel.js, world.js, artworks.js, media.js, dom.js.
  *
  * Plan and world axes match: x to the right, z downward, so no flip is needed.
  */
@@ -16,6 +16,7 @@ import { rebuildArtworks } from './artworks.js';
 import { IS_COARSE_POINTER, byId } from './dom.js';
 import { EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, applyRoomEdit, draggedRect, makeDoor } from './edit.js';
 import { computeGeometry, doorPosition, makeRoom } from './layout.js';
+import { showThumbnail } from './media.js';
 import { closePanels } from './panels.js';
 import { renderRoomPanel } from './room-panel.js';
 import { session, state } from './state.js';
@@ -556,7 +557,7 @@ function thumbnail(work) {
   if (!image) {
     image = new Image();
     image.onload = () => (session.planDirty = true);
-    image.src = work.d;
+    showThumbnail(image, work);
     thumbnailCache[work.id] = image;
   }
   return image;

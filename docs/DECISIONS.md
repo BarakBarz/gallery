@@ -55,7 +55,7 @@ Format: short ADRs (context, decision, consequences). Add a new one whenever a c
 ## ADR-011: UI modules may import each other
 - **Context:** Panels, the plan editor, the 3D menu and the "after a change" steps call each other (the plan opens the room panel, the room panel closes the plan, both save and record history). Forcing a strict one-way graph would need an event bus or callback registration, which is harder to follow for a non-developer.
 - **Decision:** Pure modules and `state.js` stay acyclic and DOM-free. UI modules may import each other, including in cycles, under one rule: no module calls into another while it is being loaded (only inside functions that run later). `main.js` wires the toolbar and starts everything.
-- **Consequences:** Plain function calls, easy to trace with "go to definition". Moving top-level code that calls another UI module would break loading; the rule is written in docs/ARCHITECTURE.md section 9.
+- **Consequences:** Plain function calls, easy to trace with "go to definition". Moving top-level code that calls another UI module would break loading; the rule is written in docs/ARCHITECTURE.md section 10.
 
 ## ADR-012: Strict type checking of JSDoc, ESLint with required docs
 - **Status:** accepted (Phase 1b)
@@ -80,3 +80,27 @@ Format: short ADRs (context, decision, consequences). Add a new one whenever a c
 - **Context:** Phase 2 adds sign-in and role detection; cloud storage is Phase 3 and viewer mode is Phase 4. Something must show for each role in between.
 - **Decision:** An admin gets the full app exactly as before, still saving to this browser's IndexedDB. An approved viewer sees "approved, the gallery opens here soon". Everyone else sees the no-access message. The app starts only for an admin, so non-admins never see the editor.
 - **Consequences:** After Phase 2 is deployed, the live site needs sign-in, and the owner sees their own device's gallery only after the admin bootstrap SQL has run. The migration must be applied before Phase 2 reaches `main` (otherwise everyone gets the connection error), and the bootstrap right after the owner's first sign-in; in between, the owner sees the no-access screen. Data in the browser is untouched throughout.
+
+## ADR-016: Sculptures and full-size images load by distance; no Draco compression
+- **Status:** accepted (Phase 3)
+- **Context:** The owner has about 20 sculptures scanned with Scaniverse, GLB files of about 5 MB each (about 100 MB together), and about 100 paintings. Supabase Free allows 5 GB of downloads a month. A visitor who downloads every sculpture on arrival spends 100 MB, waits a long time on a phone, and holds every scan's textures in the phone's memory at once. The owner asked to load sculptures only when approaching their room, and said Draco compression is not needed.
+- **Decision:** `updateStreaming` (`artworks.js`) loads a sculpture when the visitor is within 5 m of its room's rectangle (0 m: inside), and frees it beyond 15 m; the gap avoids reloading at a boundary. Images use the same rule: a 400 px thumbnail everywhere, the full image near. Freed files come back from the device cache (ADR-009), not the network. No Draco: GLB files are stored as uploaded; models above 8 MB get a warning that suggests simplifying the scan, above 30 MB they are refused.
+- **Consequences:** A first visit costs only what the visitor walks to: thumbnails (a few MB for 100 paintings) plus the rooms they enter. A sculpture appears a moment after entering its room on the first visit (5 MB on a phone connection takes a few seconds); later it comes from the cache. Phone memory holds only nearby scans. Revisit Draco or texture resizing if scans grow well beyond 8 MB.
+
+## ADR-017: Local gallery stays untouched; migration is a button, re-runnable, and replaces the cloud layout
+- **Status:** accepted (Phase 3)
+- **Context:** SPEC.md section 6: a one-time admin button uploads what the device holds, and must not delete the local copy. CLAUDE.md hard rule 6: existing data must keep loading. A long upload on a phone can be interrupted.
+- **Decision:** Cloud mode never writes or deletes IndexedDB `gal`. Its own offline copy lives in a separate database, `gal-cloud`. The button keeps each work's id, skips works already in the cloud, and replaces the cloud's layout, hung works and pedestals only after every work uploaded; otherwise it reports what failed and the next press continues. It asks before replacing.
+- **Consequences:** Pressing the button again is always safe. The owner can still open the local gallery by emptying `site/config.js` (local-only mode). Clearing the browser data is the only way `gal` goes away, and that is the owner's choice.
+
+## ADR-018: Saves build on a version stamped by the database
+- **Status:** accepted (Phase 3)
+- **Context:** One admin, but possibly on two devices (phone and computer). The whole gallery is one row (ADR-008), so a save from a device with an old copy would silently overwrite newer work from the other device. SPEC.md: never silently lose edits.
+- **Decision:** A trigger stamps `gallery.updated_at` with the database clock on every write (`0003_storage_sync.sql`); clients cannot set it. A save is `update ... where updated_at = <the value this device built on>`; the first save is an insert. If no row matches, the save queue stops and the owner chooses: keep this device's version (overwrite) or load the cloud's.
+- **Consequences:** No lost edits without a question, with no merge logic. The question appears only when two devices really edited in between. The offline copy remembers both the edits and the version they build on, so edits made offline survive a closed tab and are checked the same way when the connection is back.
+
+## ADR-019: This device's cloud copies are deleted on sign-out
+- **Status:** accepted (Phase 3)
+- **Context:** Files are cached on the device to protect the download budget (ADR-009) and the gallery is kept for offline use. The content is a child's artworks; a family computer or a borrowed phone may be shared.
+- **Decision:** Signing out (from the settings panel or a gate screen) deletes the Cache Storage `gallery-files-v1` and the IndexedDB `gal-cloud` before the session ends. The local-only gallery `gal` is not touched. If the role check cannot reach the server, the gate offers to open the admin's own offline copy; writes still need the database's approval when the connection is back.
+- **Consequences:** After signing out, the next sign-in on that device downloads the files again (counted against the monthly budget). A device that is never signed out keeps the files, as any browser keeps what it has shown.

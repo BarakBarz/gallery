@@ -8,14 +8,16 @@
  *
  * Boot: without a backend in site/config.js (local-only mode), start at once as before. With a
  * backend, the access gate (gate.js) runs first and the gallery starts only for an admin.
- * Either way the gallery starts with the default layout so something shows at once, then loads
- * the save from IndexedDB and rebuilds with it.
+ * Either way the gallery starts with the default layout so something shows at once. Local-only
+ * mode then loads the save from IndexedDB and rebuilds with it; cloud mode (cloud-sync.js) shows
+ * this device's copy, then the cloud's gallery.
  */
 
 import { redo, undo, updateHistoryButtons } from './app.js';
 import { rebuildArtworks } from './artworks.js';
 import { initControls, updateGalleryFrame } from './controls.js';
 import { readBackendConfig } from './auth-rules.js';
+import { startCloud } from './cloud-sync.js';
 import { IS_COARSE_POINTER, onClick } from './dom.js';
 import { runGate, showAccount } from './gate.js';
 import { showExport, showTemplates } from './layout-io.js';
@@ -62,9 +64,10 @@ function resizeAll() {
 /**
  * Start the app.
  *
+ * @param {{email: string}|null} account Signed-in admin in cloud mode, or null for local-only mode.
  * @returns {void}
  */
-function boot() {
+function boot(account) {
   replaceState(createDefaultState(IS_COARSE_POINTER));
   const historyActions = { undo, redo };
   initControls(historyActions);
@@ -83,6 +86,10 @@ function boot() {
   updateHistoryButtons();
   requestAnimationFrame(tick);
 
+  if (account) {
+    startCloud(account);
+    return;
+  }
   loadState().then((saved) => {
     if (saved) {
       replaceState(migrateSavedState(saved, IS_COARSE_POINTER));
@@ -99,10 +106,10 @@ function boot() {
 
 const backendConfig = readBackendConfig(window.GALLERY_CONFIG);
 if (!backendConfig) {
-  boot();
+  boot(null);
 } else {
   runGate(backendConfig).then((account) => {
-    boot();
+    boot(account);
     showAccount(account);
   });
 }

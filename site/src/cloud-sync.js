@@ -1,0 +1,581 @@
+// @ts-check
+/**
+ * @file The cloud version for the admin (Phase 3): start from the cloud (or this device's copy),
+ * save changes back after 1.5 s, show a saved/saving/error mark, upload, rename and delete works,
+ * the download budget, and the one-time "upload what this device holds" migration.
+ *
+ * Owns: the save queue and the version (`updated_at`) the next save builds on, the `#sync`
+ * mark, the cloud part of the settings panel (`#cloud`), the offline copy's content.
+ * Must not: decide access (RLS does), or write the local-only database `gal` (read it only).
+ * Depends on: cloud-rules.js, media.js, storage/cloud-data.js, storage/file-cache.js,
+ * storage/local.js, state.js, app.js, artworks.js, world.js, panels.js, dom.js, util.js.
+ * UI modules import this one and it imports them back; every call happens at runtime (ADR-011).
+ */
+
+import { updateHistoryButtons } from './app.js';
+import { rebuildArtworks } from './artworks.js';
+import {
+  MONTHLY_EGRESS_LIMIT_BYTES,
+  STORAGE_LIMIT_BYTES,
+  checkUploadSize,
+  chooseStart,
+  createSaveQueue,
+  firstVisitBytes,
+  formatMegabytes,
+  isGlbHeader,
+  objectPath,
+  savedShapeFromRow,
+  workFromRow,
+  workToRow,
+} from './cloud-rules.js';
+import { byId, el } from './dom.js';
+import { contentHash, prepareImage } from './media.js';
+import { renderWorksList } from './panels.js';
+import { history, migrateSavedState, replaceState, session, state } from './state.js';
+import {
+  deleteWorkRow,
+  loadGalleryRow,
+  loadGalleryVersion,
+  loadWorkRows,
+  removeObjects,
+  saveGalleryRow,
+  updateWorkRow,
+  uploadObject,
+  upsertWorkRow,
+} from './storage/cloud-data.js';
+import { clearFileCache, downloadStats, rememberFile } from './storage/file-cache.js';
+import { clearOfflineCopy, loadOfflineCopy, loadState, saveOfflineCopy } from './storage/local.js';
+import { makeId } from './util.js';
+import { applyQuality, buildWorld, fixPlayerPosition } from './world.js';
+
+/** @typedef {import('./state.js').Work} Work */
+/** @typedef {import('./cloud-rules.js').SaveStatus} SaveStatus */
+
+/** Per-device graphics quality in cloud mode (SPEC.md section 4: not in the database). */
+const QUALITY_KEY = 'gallery-quality';
+/** MIME type of GLB files; in the bucket's allow-list. */
+const GLB_TYPE = 'model/gltf-binary';
+
+/** Text of the `#sync` mark per status. Empty hides it. */
+const STATUS_TEXT = /** @type {Record<SaveStatus|'offline', string>} */ ({
+  saved: '✓ נשמר',
+  pending: '… שומר',
+  saving: '… שומר',
+  error: '⚠ לא נשמר, מנסה שוב',
+  conflict: '⚠ הגלריה השתנתה ממכשיר אחר',
+  offline: '⚠ אין חיבור. השינויים נשמרים במכשיר',
+});
+
+let email = '';
+/** @type {string|null} The cloud row's `updated_at` the next save builds on; null: no row yet. */
+let baseUpdatedAt = null;
+let reachable = true;
+/** @type {ReturnType<typeof createSaveQueue>|null} */
+let queue = null;
+let offlineWriteQueued = false;
+let dirty = false;
+let busyText = '';
+/** True when the cloud could not be read at start; it is read again once the connection is back. */
+let startedOffline = false;
+
+/**
+ * Show the save status in the `#sync` mark. Retries run by themselves; a conflict asks the owner.
+ *
+ * @param {SaveStatus} status Queue status.
+ * @returns {void}
+ * Side effects: updates `#sync`.
+ */
+function showStatus(status) {
+  const mark = byId('sync');
+  const key = status === 'error' && !reachable ? 'offline' : status;
+  mark.textContent = STATUS_TEXT[key];
+  mark.dataset.status = status;
+  mark.hidden = false;
+  if (status === 'saved' && dirty) {
+    dirty = false;
+    writeOfflineCopySoon();
+  }
+  // After the queue finished its own step; the dialog blocks the page until the owner chooses.
+  if (status === 'conflict') setTimeout(resolveConflict, 0);
+}
+
+/**
+ * Save this device's copy (with the dirty flag) soon. Several changes in one moment write once.
+ *
+ * @returns {void}
+ * Side effects: writes IndexedDB `gal-cloud` in a microtask.
+ */
+function writeOfflineCopySoon() {
+  if (offlineWriteQueued) return;
+  offlineWriteQueued = true;
+  queueMicrotask(() => {
+    offlineWriteQueued = false;
+    saveOfflineCopy({
+      email,
+      role: 'admin',
+      baseUpdatedAt,
+      dirty,
+      data: { L: state.L, a: state.a, p: state.p },
+      works: state.w,
+    });
+  });
+}
+
+/**
+ * Write the gallery row, building on the last version seen. Used by the save queue.
+ *
+ * @returns {Promise<void>} Resolves when stored.
+ * @throws {Error} With `conflict: true` when another device saved meanwhile.
+ */
+async function writeGallery() {
+  try {
+    baseUpdatedAt = await saveGalleryRow({ L: state.L, a: state.a, p: state.p }, baseUpdatedAt);
+    reachable = true;
+    // Remember the new version on the device even if more edits are already waiting: a copy that
+    // still named the old one would look like a conflict with this device's own save next time.
+    writeOfflineCopySoon();
+  } catch (err) {
+    if (!(/** @type {any} */ (err).conflict)) {
+      reachable = navigator.onLine !== false;
+      console.warn('Gallery save failed, will retry', err);
+    }
+    throw err;
+  }
+}
+
+/**
+ * The cloud changed from another device while this one has unsaved edits: let the owner choose.
+ *
+ * @returns {Promise<void>} Resolves when the choice was carried out.
+ */
+async function resolveConflict() {
+  const keepThis = confirm(
+    'הגלריה נשמרה בינתיים ממכשיר אחר.\n\nאישור: לשמור את הגרסה שבמכשיר הזה (הגרסה מהמכשיר האחר תוחלף).\nביטול: לטעון את הגרסה מהענן (השינויים האחרונים במכשיר הזה יבוטלו).',
+  );
+  const saveQueue = /** @type {NonNullable<typeof queue>} */ (queue);
+  try {
+    if (keepThis) {
+      baseUpdatedAt = await loadGalleryVersion();
+      saveQueue.resume();
+      saveQueue.request();
+      await saveQueue.flush();
+    } else {
+      saveQueue.resume();
+      dirty = false;
+      await loadFromCloud(null);
+    }
+  } catch (err) {
+    console.warn('Conflict not resolved, will ask again', err);
+    saveQueue.resume();
+    saveQueue.request();
+  }
+}
+
+/**
+ * Put a loaded state on screen.
+ *
+ * @param {any} saved Object in the shape of a local save (see savedShapeFromRow).
+ * @returns {void}
+ * Side effects: replaces state, rebuilds the world and art, refreshes history buttons.
+ */
+function showState(saved) {
+  replaceState(migrateSavedState(saved, false));
+  applyQuality();
+  buildWorld();
+  fixPlayerPosition();
+  rebuildArtworks();
+  session.planDirty = true;
+  updateHistoryButtons();
+}
+
+/**
+ * The per-device quality for cloud mode.
+ *
+ * @returns {0|1|2} Stored quality, or the current one.
+ */
+function storedQuality() {
+  // Number(null) is 0, so check for "never set" first; otherwise a new device would start on low.
+  const stored = localStorage.getItem(QUALITY_KEY);
+  const value = Number(stored);
+  return stored !== null && (value === 0 || value === 1 || value === 2) ? value : state.q;
+}
+
+/**
+ * Read the cloud and show it, combining it with this device's copy (see chooseStart).
+ *
+ * @param {import('./cloud-rules.js').OfflineCopy|null} offline This device's copy, if any.
+ * @returns {Promise<void>} Resolves when shown.
+ */
+async function loadFromCloud(offline) {
+  /** @type {{gallery: import('./cloud-rules.js').GalleryRow|null, works: Work[]}|null} */
+  let cloud = null;
+  try {
+    const [gallery, rows] = await Promise.all([loadGalleryRow(), loadWorkRows()]);
+    cloud = { gallery, works: rows.map(workFromRow) };
+  } catch (err) {
+    console.warn('Cloud gallery not loaded; using this device', err);
+  }
+  const choice = chooseStart(cloud, offline);
+  reachable = !choice.unreachable;
+  baseUpdatedAt = choice.baseUpdatedAt;
+  const works = choice.worksFrom === 'cloud' && cloud ? cloud.works : offline ? offline.works : [];
+  const quality = storedQuality();
+  if (choice.layoutFrom === 'offline' && offline) {
+    showState({ w: works, a: offline.data.a, p: offline.data.p, L: offline.data.L, q: quality });
+  } else if (choice.layoutFrom === 'cloud' && cloud) {
+    showState(savedShapeFromRow(cloud.gallery, works, quality));
+  } else {
+    showState(savedShapeFromRow(null, works, quality));
+  }
+  dirty = choice.pushLocal;
+  startedOffline = choice.unreachable;
+  writeOfflineCopySoon();
+  if (choice.unreachable) {
+    showStatus('error');
+    if (choice.pushLocal) /** @type {NonNullable<typeof queue>} */ (queue).request();
+  } else if (choice.pushLocal) {
+    /** @type {NonNullable<typeof queue>} */ (queue).request();
+  } else {
+    showStatus('saved');
+  }
+  logDownloadBudget();
+}
+
+/**
+ * Start the gallery from the cloud for a signed-in admin. Shows this device's copy at once if
+ * there is one, then the cloud's.
+ *
+ * @param {{email: string}} account Signed-in admin.
+ * @returns {Promise<void>} Resolves when the cloud state is on screen (or the device copy, offline).
+ * Side effects: sets `session.cloud`, adds a leave-page warning while a save is waiting.
+ */
+export async function startCloud(account) {
+  session.cloud = true;
+  email = account.email;
+  queue = createSaveQueue({ write: writeGallery, onStatus: showStatus });
+  addEventListener('beforeunload', (event) => {
+    const status = queue ? queue.status() : 'saved';
+    if (status === 'pending' || status === 'saving') {
+      // The edits are safe in this device's copy, but another device would not see them yet: try
+      // to send them now, and let the browser ask before leaving. Offline ('error') it does not
+      // ask on every reload; the copy is pushed on the next visit.
+      /** @type {NonNullable<typeof queue>} */ (queue).flush();
+      event.preventDefault();
+    }
+  });
+  addEventListener('online', () => {
+    reachable = true;
+    if (queue && queue.status() === 'error') queue.flush();
+    else if (startedOffline && !dirty) loadFromCloud(null);
+  });
+  const offline = await loadOfflineCopy(email);
+  if (offline) {
+    showState({ w: offline.works, a: offline.data.a, p: offline.data.p, L: offline.data.L, q: storedQuality() });
+  }
+  await loadFromCloud(offline);
+}
+
+/**
+ * Note a change: copy it to this device now and save it to the cloud after the delay.
+ *
+ * @returns {void}
+ */
+export function requestCloudSave() {
+  dirty = true;
+  writeOfflineCopySoon();
+  if (queue) queue.request();
+}
+
+/**
+ * Store the per-device graphics quality (cloud mode keeps it out of the database).
+ *
+ * @param {0|1|2} quality New quality.
+ * @returns {void}
+ */
+export function saveCloudQuality(quality) {
+  try {
+    localStorage.setItem(QUALITY_KEY, String(quality));
+  } catch {
+    // Private browsing may refuse; the setting then lasts for this visit only.
+  }
+}
+
+/**
+ * Remove this device's cloud copies (files and gallery). Called before signing out.
+ *
+ * @returns {Promise<void>} Resolves when cleared.
+ */
+export async function clearCloudCopies() {
+  await Promise.all([clearFileCache(), clearOfflineCopy()]);
+}
+
+/**
+ * Upload one file as a new work (SPEC.md section 5) and return it. The files are also put in
+ * this device's cache, so the owner never downloads them back.
+ *
+ * @param {Blob} source The file, or a blob made from a local save.
+ * @param {'i'|'g'} kind Image or GLB model.
+ * @param {string} name Work name.
+ * @param {string} year Year or age.
+ * @param {string} [id] Keep this id (migration); a new one otherwise.
+ * @returns {Promise<Work>} The stored work.
+ * @throws {Error} With a Hebrew `message` for the owner when the file is refused or the upload fails.
+ */
+async function uploadWork(source, kind, name, year, id = makeId()) {
+  /** @type {Work} */
+  let work;
+  if (kind === 'g') {
+    if (!isGlbHeader(new Uint8Array(await source.slice(0, 4).arrayBuffer()))) {
+      throw new Error('זה לא קובץ GLB תקין.');
+    }
+    const path = objectPath(id, await contentHash(source), 'glb');
+    await uploadObject(path, source, GLB_TYPE);
+    await rememberFile(path, source);
+    work = { id, n: name, y: year, t: 'g', path, bytes: source.size };
+  } else {
+    const { full, thumb } = await prepareImage(source);
+    const path = objectPath(id, await contentHash(full.blob), full.ext);
+    const thumbPath = objectPath(id, await contentHash(thumb.blob), thumb.ext);
+    await uploadObject(path, full.blob, full.type);
+    await uploadObject(thumbPath, thumb.blob, thumb.type);
+    await Promise.all([rememberFile(path, full.blob), rememberFile(thumbPath, thumb.blob)]);
+    work = {
+      id,
+      n: name,
+      y: year,
+      t: 'i',
+      r: full.width / full.height,
+      path,
+      thumb: thumbPath,
+      bytes: full.blob.size,
+      thumbBytes: thumb.blob.size,
+    };
+  }
+  await upsertWorkRow(workToRow(work));
+  return work;
+}
+
+/**
+ * Show a progress or result line in the cloud section of the settings panel.
+ *
+ * @param {string} text Message ('' clears it).
+ * @returns {void}
+ */
+function showProgress(text) {
+  busyText = text;
+  const line = document.getElementById('cloud-progress');
+  if (line) line.textContent = text;
+}
+
+/**
+ * Upload picked files as new works, one by one, with progress. Files that are refused or fail
+ * are listed at the end; the others are kept.
+ *
+ * @param {File[]} files Picked files.
+ * @param {'i'|'g'} kind Image or GLB model.
+ * @returns {Promise<void>} Resolves when all were tried.
+ */
+export async function uploadCloudFiles(files, kind) {
+  /** @type {string[]} */
+  const problems = [];
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const name = file.name.replace(/\.[^.]+$/, '');
+    const check = checkUploadSize(kind, file.size);
+    if (!check.ok || (check.warn && !confirm(`${name}: ${check.message}`))) {
+      if (!check.ok) problems.push(`${name}: ${check.message}`);
+      continue;
+    }
+    showProgress(`מעלה ${i + 1} מתוך ${files.length}: ${name}`);
+    try {
+      state.w.push(await uploadWork(file, kind, name, ''));
+      writeOfflineCopySoon();
+      renderWorksList();
+    } catch (err) {
+      console.warn('Upload failed', name, err);
+      problems.push(`${name}: ${uploadErrorText(err)}`);
+    }
+  }
+  showProgress(problems.length ? 'לא הועלו: ' + problems.join(' · ') : files.length ? 'ההעלאה הסתיימה.' : '');
+  renderCloudSection();
+}
+
+/**
+ * A short Hebrew reason for a failed upload.
+ *
+ * @param {any} err The error.
+ * @returns {string} Message.
+ */
+function uploadErrorText(err) {
+  const message = String((err && err.message) || '');
+  if (/[֐-׿]/.test(message)) return message;
+  if (/exceeded|too large|payload/i.test(message)) return 'הקובץ גדול מהמותר.';
+  if (/decode|source image/i.test(message)) return 'הדפדפן לא הצליח לקרוא את התמונה.';
+  return 'ההעלאה נכשלה. בדקו את החיבור ונסו שוב.';
+}
+
+/**
+ * Change a work's name or year in the cloud. The new text is already in state.
+ *
+ * @param {Work} work The changed work.
+ * @returns {void}
+ */
+export function saveCloudWork(work) {
+  writeOfflineCopySoon();
+  updateWorkRow(work.id, { name: work.n, year: work.y }).catch((err) => {
+    console.warn('Rename not saved', err);
+    alert('השינוי בשם לא נשמר בענן. בדקו את החיבור ונסו שוב.');
+  });
+}
+
+/**
+ * Delete a work from the cloud: first the gallery (so nothing points at it), then its row and
+ * files. The work is already removed from state.
+ *
+ * @param {Work} work The deleted work.
+ * @returns {Promise<void>} Resolves when done.
+ */
+export async function deleteCloudWork(work) {
+  requestCloudSave();
+  try {
+    if (queue) await queue.flush();
+    await deleteWorkRow(work.id);
+    await removeObjects([work.path, work.thumb].filter((path) => !!path).map(String));
+  } catch (err) {
+    console.warn('Delete not finished in the cloud', err);
+    alert('המחיקה לא הושלמה בענן. בדקו את החיבור ונסו שוב.');
+  }
+  renderCloudSection();
+}
+
+/**
+ * Write the download budget to the console, so it shows in any debugging session too.
+ *
+ * @returns {void}
+ */
+function logDownloadBudget() {
+  const estimate = firstVisitBytes(state.w);
+  console.info(
+    `Gallery: a first full visit downloads about ${(estimate.total / 1048576).toFixed(1)} MB ` +
+      `(thumbnails ${(estimate.thumbs / 1048576).toFixed(1)}, images ${(estimate.images / 1048576).toFixed(1)}, ` +
+      `sculptures ${(estimate.models / 1048576).toFixed(1)}).`,
+  );
+}
+
+/**
+ * Fill the cloud section of the settings panel: storage used, what a visit downloads, and the
+ * migration button when this device holds a local gallery.
+ *
+ * @returns {void}
+ * Side effects: replaces the children of `#cloud`.
+ */
+export function renderCloudSection() {
+  const section = byId('cloud');
+  if (!session.cloud) {
+    section.replaceChildren();
+    return;
+  }
+  const estimate = firstVisitBytes(state.w);
+  const visitsPerMonth = estimate.total ? Math.floor(MONTHLY_EGRESS_LIMIT_BYTES / estimate.total) : 0;
+  const downloaded = downloadStats();
+  const migrateButton = el('button', { id: 'migrate', text: 'העלה את מה ששמור במכשיר לענן' });
+  migrateButton.hidden = true;
+  migrateButton.addEventListener('click', () => migrateLocalToCloud());
+  section.replaceChildren(
+    el('p', { className: 'm' }, [
+      `בענן: ${state.w.length} יצירות, ${formatMegabytes(estimate.total)} מתוך ${STORAGE_LIMIT_BYTES / 1073741824} ג״ב בחינם.`,
+    ]),
+    el('p', { className: 'm' }, [
+      `צופה חדש שעובר בכל החדרים מוריד בערך ${formatMegabytes(estimate.total)}` +
+        ` (פסלים: ${formatMegabytes(estimate.models)}, תמונות: ${formatMegabytes(estimate.images + estimate.thumbs)}).` +
+        (visitsPerMonth
+          ? ` המכסה החודשית מספיקה לכ-${visitsPerMonth.toLocaleString('he-IL')} ביקורים ראשונים כאלה.`
+          : '') +
+        ' בביקורים הבאים יורד רק מה שהשתנה, ופסלים יורדים רק כשמתקרבים לחדר שלהם.',
+    ]),
+    el('p', { className: 'm', text: `בביקור הזה הורדו מהענן ${formatMegabytes(downloaded.bytes)}.` }),
+    migrateButton,
+    el('p', { id: 'cloud-progress', className: 'm', text: busyText }),
+  );
+  loadState().then((local) => {
+    migrateButton.hidden = !(local && ((local.w && local.w.length) || (local.a && local.a.length)));
+  });
+}
+
+/**
+ * Turn a local work's data into a file.
+ *
+ * @param {Work} work Local work (`d` is a data URL or GLB bytes).
+ * @returns {Promise<Blob>} The file content.
+ */
+async function localWorkBlob(work) {
+  if (work.t === 'g') return new Blob([work.d], { type: GLB_TYPE });
+  return (await fetch(String(work.d))).blob();
+}
+
+/**
+ * One-time migration (SPEC.md section 6): upload every work saved in this browser's local
+ * gallery (`gal`), then replace the cloud's layout, hung works and pedestals with the local
+ * ones. Works already in the cloud (same id) are skipped, so an interrupted run can simply be
+ * started again. The local copy is never deleted.
+ *
+ * @returns {Promise<void>} Resolves when done or stopped.
+ * Side effects: uploads files, writes `works` and `gallery`, replaces the state on screen.
+ */
+export async function migrateLocalToCloud() {
+  const saved = await loadState();
+  if (!saved) return;
+  const local = migrateSavedState(saved, false);
+  const existing = new Set(state.w.map((work) => work.id));
+  const toUpload = local.w.filter((work) => !existing.has(work.id) && work.d);
+  const question =
+    `במכשיר הזה שמורות ${local.w.length} יצירות, ${local.a.length} תלויות ו-${local.p.length} כנים.` +
+    (toUpload.length < local.w.length ? ` ${local.w.length - toUpload.length} כבר בענן ולא יועלו שוב.` : '') +
+    '\n\nהחדרים, היצירות התלויות והכנים בענן יוחלפו במה שבמכשיר. העותק במכשיר לא יימחק. להמשיך?';
+  if (!confirm(question)) return;
+
+  const button = /** @type {HTMLButtonElement|null} */ (document.getElementById('migrate'));
+  if (button) button.disabled = true;
+  /** @type {string[]} */
+  const problems = [];
+  let uploadedBytes = 0;
+  for (let i = 0; i < toUpload.length; i++) {
+    const work = toUpload[i];
+    showProgress(`מעלה ${i + 1} מתוך ${toUpload.length}: ${work.n}`);
+    try {
+      const stored = await uploadWork(await localWorkBlob(work), work.t, work.n, work.y || '', work.id);
+      uploadedBytes += (stored.bytes || 0) + (stored.thumbBytes || 0);
+      state.w.push(stored);
+      writeOfflineCopySoon();
+    } catch (err) {
+      console.warn('Migration upload failed', work.id, err);
+      problems.push(`${work.n || work.id}: ${uploadErrorText(err)}`);
+    }
+  }
+  if (problems.length) {
+    // Do not hang a layout that points at missing works; a second run uploads only what is missing.
+    showProgress(
+      `${problems.length} יצירות לא הועלו, והסידור בענן לא הוחלף. לחצו שוב כדי להשלים. ` + problems.join(' · '),
+    );
+    if (button) button.disabled = false;
+    renderWorksList();
+    return;
+  }
+  showProgress('שומר את סידור החדרים…');
+  const before = state.q;
+  showState({ w: state.w, a: local.a, p: local.p, L: local.L, q: before });
+  // The migration is not an edit to undo: undoing it would put the empty starting layout back.
+  history.undoStack.length = 0;
+  history.redoStack.length = 0;
+  updateHistoryButtons();
+  requestCloudSave();
+  await /** @type {NonNullable<typeof queue>} */ (queue).flush();
+  const status = /** @type {NonNullable<typeof queue>} */ (queue).status();
+  showProgress(
+    status === 'saved'
+      ? `ההעברה הסתיימה. הועלו ${toUpload.length} יצירות (${formatMegabytes(uploadedBytes)}).`
+      : 'היצירות הועלו. הסידור עוד לא נשמר בענן; ננסה שוב אוטומטית.',
+  );
+  if (button) button.disabled = false;
+  renderWorksList();
+}
