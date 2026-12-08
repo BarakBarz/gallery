@@ -9,8 +9,8 @@
  * mark, the cloud part of the settings panel (`#cloud`), the offline copy's content.
  * Must not: decide access (RLS does), or write the local-only database `gal` (read it only).
  * Depends on: cloud-rules.js, media.js, storage/cloud-data.js, storage/file-cache.js,
- * storage/local.js, storage/cloud-auth.js, state.js, app.js, artworks.js, world.js, panels.js,
- * share.js, dom.js, util.js.
+ * storage/local.js, storage/cloud-auth.js, error-rules.js, state.js, app.js, artworks.js, world.js,
+ * panels.js, share.js, dom.js, util.js.
  * UI modules import this one and it imports them back; every call happens at runtime (ADR-011).
  */
 
@@ -31,6 +31,14 @@ import {
   workToRow,
 } from './cloud-rules.js';
 import { byId, el } from './dom.js';
+import {
+  checkStorageRoom,
+  classifyCloudError,
+  cloudErrorMessage,
+  quotaWarnings,
+  saveErrorText,
+  viewerErrorText,
+} from './error-rules.js';
 import { contentHash, prepareImage } from './media.js';
 import { renderWorksList } from './panels.js';
 import { openShare } from './share.js';
@@ -47,7 +55,7 @@ import {
   upsertWorkRow,
 } from './storage/cloud-data.js';
 import { fetchRole } from './storage/cloud-auth.js';
-import { clearFileCache, downloadStats, rememberFile } from './storage/file-cache.js';
+import { clearFileCache, downloadStats, onDownloadError, rememberFile } from './storage/file-cache.js';
 import { clearOfflineCopy, loadOfflineCopy, loadState, saveOfflineCopy } from './storage/local.js';
 import { makeId } from './util.js';
 import { applyQuality, buildWorld, fixPlayerPosition } from './world.js';
@@ -61,21 +69,27 @@ const QUALITY_KEY = 'gallery-quality';
 const VIEWER_REFRESH_MS = 10 * 60 * 1000;
 /** MIME type of GLB files; in the bucket's allow-list. */
 const GLB_TYPE = 'model/gltf-binary';
+/** Room an image upload is assumed to take before it is shrunk: full image plus thumbnail, bytes. */
+const IMAGE_UPLOAD_ESTIMATE_BYTES = 400 * 1024;
 
 /** Text of the `#sync` mark per status. Empty hides it. */
-const STATUS_TEXT = /** @type {Record<SaveStatus|'offline', string>} */ ({
+const STATUS_TEXT = /** @type {Record<Exclude<SaveStatus, 'error'>, string>} */ ({
   saved: '✓ נשמר',
   pending: '… שומר',
   saving: '… שומר',
-  error: '⚠ לא נשמר, מנסה שוב',
   conflict: '⚠ הגלריה השתנתה ממכשיר אחר',
-  offline: '⚠ אין חיבור. השינויים נשמרים במכשיר',
 });
 
 let email = '';
 /** @type {string|null} The cloud row's `updated_at` the next save builds on; null: no row yet. */
 let baseUpdatedAt = null;
 let reachable = true;
+/** @type {import('./error-rules.js').CloudErrorKind} Why the last save or read failed. */
+let lastErrorKind = 'unknown';
+/** @type {'admin'|'viewer'} */
+let audience = 'admin';
+/** Whether the viewer was already told that files could not be downloaded (once per visit). */
+let downloadProblemShown = false;
 /** @type {ReturnType<typeof createSaveQueue>|null} */
 let queue = null;
 let offlineWriteQueued = false;
@@ -93,8 +107,14 @@ let startedOffline = false;
  */
 function showStatus(status) {
   const mark = byId('sync');
-  const key = status === 'error' && !reachable ? 'offline' : status;
-  mark.textContent = STATUS_TEXT[key];
+  if (status === 'error') {
+    const kind = reachable ? lastErrorKind : 'offline';
+    mark.textContent = saveErrorText(kind);
+    mark.dataset.detail = cloudErrorMessage(kind, 'admin');
+  } else {
+    mark.textContent = STATUS_TEXT[status];
+    delete mark.dataset.detail;
+  }
   mark.dataset.status = status;
   mark.hidden = false;
   if (status === 'saved' && dirty) {
@@ -143,6 +163,7 @@ async function writeGallery() {
   } catch (err) {
     if (!(/** @type {any} */ (err).conflict)) {
       reachable = navigator.onLine !== false;
+      lastErrorKind = classifyCloudError(err, reachable);
       console.warn('Gallery save failed, will retry', err);
     }
     throw err;
@@ -220,9 +241,11 @@ async function loadFromCloud(offline) {
     cloud = { gallery, works: rows.map(workFromRow) };
   } catch (err) {
     console.warn('Cloud gallery not loaded; using this device', err);
+    lastErrorKind = classifyCloudError(err, navigator.onLine !== false);
   }
   const choice = chooseStart(cloud, offline);
-  reachable = !choice.unreachable;
+  // "Unreachable" covers every failed read; only a device that is itself offline shows "no connection".
+  reachable = !choice.unreachable || lastErrorKind !== 'offline';
   baseUpdatedAt = choice.baseUpdatedAt;
   const works = choice.worksFrom === 'cloud' && cloud ? cloud.works : offline ? offline.works : [];
   const quality = storedQuality();
@@ -258,6 +281,9 @@ async function loadFromCloud(offline) {
 export async function startCloud(account) {
   session.cloud = true;
   email = account.email;
+  audience = account.role;
+  byId('sync').addEventListener('click', showSyncDetail);
+  onDownloadError(showDownloadProblem);
   if (account.role === 'viewer') return startViewer();
   queue = createSaveQueue({ write: writeGallery, onStatus: showStatus });
   addEventListener('beforeunload', (event) => {
@@ -336,8 +362,10 @@ async function loadViewerGallery(hasDeviceCopy) {
   } catch (err) {
     console.warn('Cloud gallery not loaded; showing this device', err);
     reachable = false;
+    const kind = classifyCloudError(err, navigator.onLine !== false);
     const mark = byId('sync');
-    mark.textContent = hasDeviceCopy ? '⚠ אין חיבור. מוצג העותק שבמכשיר' : '⚠ אין חיבור לגלריה';
+    mark.textContent = viewerErrorText(kind, hasDeviceCopy);
+    mark.dataset.detail = cloudErrorMessage(kind, 'viewer');
     mark.dataset.status = 'error';
     mark.hidden = false;
     return;
@@ -458,6 +486,8 @@ function showProgress(text) {
 export async function uploadCloudFiles(files, kind) {
   /** @type {string[]} */
   const problems = [];
+  // Ask about a nearly full storage once per batch, not once per file.
+  let storageWarned = false;
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
     const name = file.name.replace(/\.[^.]+$/, '');
@@ -465,6 +495,19 @@ export async function uploadCloudFiles(files, kind) {
     if (!check.ok || (check.warn && !confirm(`${name}: ${check.message}`))) {
       if (!check.ok) problems.push(`${name}: ${check.message}`);
       continue;
+    }
+    const room = checkStorageRoom(
+      firstVisitBytes(state.w).total,
+      kind === 'g' ? file.size : Math.min(file.size, IMAGE_UPLOAD_ESTIMATE_BYTES),
+      STORAGE_LIMIT_BYTES,
+    );
+    if (!room.ok) {
+      problems.push(`${name}: ${room.message}`);
+      continue;
+    }
+    if (room.message && !storageWarned) {
+      storageWarned = true;
+      if (!confirm(`${room.message} להמשיך?`)) break;
     }
     showProgress(`מעלה ${i + 1} מתוך ${files.length}: ${name}`);
     try {
@@ -489,9 +532,49 @@ export async function uploadCloudFiles(files, kind) {
 function uploadErrorText(err) {
   const message = String((err && err.message) || '');
   if (/[֐-׿]/.test(message)) return message;
-  if (/exceeded|too large|payload/i.test(message)) return 'הקובץ גדול מהמותר.';
   if (/decode|source image/i.test(message)) return 'הדפדפן לא הצליח לקרוא את התמונה.';
-  return 'ההעלאה נכשלה. בדקו את החיבור ונסו שוב.';
+  const kind = classifyCloudError(err, navigator.onLine !== false);
+  return kind === 'unknown' ? 'ההעלאה נכשלה. בדקו את החיבור ונסו שוב.' : cloudErrorMessage(kind, 'admin');
+}
+
+/**
+ * The owner's message for a failed rename or delete: what was not done, and why.
+ *
+ * @param {string} what What did not happen, e.g. "המחיקה לא הושלמה בענן."
+ * @param {any} err The error.
+ * @returns {string} Message.
+ */
+function actionErrorText(what, err) {
+  return `${what} ${cloudErrorMessage(classifyCloudError(err, navigator.onLine !== false), 'admin')}`;
+}
+
+/**
+ * Tapping a warning in the `#sync` mark shows the full explanation.
+ *
+ * @returns {void}
+ */
+function showSyncDetail() {
+  const detail = byId('sync').dataset.detail;
+  if (detail) alert(detail);
+}
+
+/**
+ * A file could not be downloaded. Missing pictures alone would be a mystery, so the first such
+ * failure in a visit that is not a plain network blip explains itself in the `#sync` mark.
+ * The owner also sees it, because the cause (quota, paused project) is theirs to fix.
+ *
+ * @param {unknown} err The download error.
+ * @returns {void}
+ */
+function showDownloadProblem(err) {
+  const kind = classifyCloudError(err, navigator.onLine !== false);
+  if (downloadProblemShown || kind === 'unknown') return;
+  downloadProblemShown = true;
+  const mark = byId('sync');
+  mark.textContent = kind === 'quota' ? '⚠ חלק מהיצירות לא נטענו: נגמרה המכסה' : '⚠ חלק מהיצירות לא נטענו';
+  mark.dataset.detail = cloudErrorMessage(kind, audience);
+  mark.dataset.status = 'error';
+  mark.hidden = false;
 }
 
 /**
@@ -504,7 +587,7 @@ export function saveCloudWork(work) {
   writeOfflineCopySoon();
   updateWorkRow(work.id, { name: work.n, year: work.y }).catch((err) => {
     console.warn('Rename not saved', err);
-    alert('השינוי בשם לא נשמר בענן. בדקו את החיבור ונסו שוב.');
+    alert(actionErrorText('השינוי בשם לא נשמר בענן.', err));
   });
 }
 
@@ -523,7 +606,7 @@ export async function deleteCloudWork(work) {
     await removeObjects([work.path, work.thumb].filter((path) => !!path).map(String));
   } catch (err) {
     console.warn('Delete not finished in the cloud', err);
-    alert('המחיקה לא הושלמה בענן. בדקו את החיבור ונסו שוב.');
+    alert(actionErrorText('המחיקה לא הושלמה בענן.', err));
   }
   renderCloudSection();
 }
@@ -575,6 +658,9 @@ export function renderCloudSection() {
         ' בביקורים הבאים יורד רק מה שהשתנה, ופסלים יורדים רק כשמתקרבים לחדר שלהם.',
     ]),
     el('p', { className: 'm', text: `בביקור הזה הורדו מהענן ${formatMegabytes(downloaded.bytes)}.` }),
+    ...quotaWarnings(estimate.total, estimate.total, STORAGE_LIMIT_BYTES).map((text) =>
+      el('p', { className: 'm quota-warning', text }),
+    ),
     migrateButton,
     el('p', { id: 'cloud-progress', className: 'm', text: busyText }),
   );

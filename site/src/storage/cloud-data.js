@@ -10,7 +10,7 @@
  */
 
 import { FILE_CACHE_SECONDS, SIGNED_URL_SECONDS, galleryColumns } from '../cloud-rules.js';
-import { getClient } from './cloud-auth.js';
+import { getClient, requestError } from './cloud-auth.js';
 
 /** @typedef {import('../cloud-rules.js').GalleryRow} GalleryRow */
 /** @typedef {import('../cloud-rules.js').WorkRow} WorkRow */
@@ -39,12 +39,12 @@ function conflictError() {
  * @throws {Error} On a network or permission error.
  */
 export async function loadGalleryRow() {
-  const { data, error } = await getClient()
+  const { data, error, status } = await getClient()
     .from('gallery')
     .select('layout, artworks, pedestals, v, updated_at')
     .eq('id', 1)
     .maybeSingle();
-  if (error) throw error;
+  if (error) throw requestError(error, status);
   return /** @type {GalleryRow|null} */ (data);
 }
 
@@ -55,11 +55,11 @@ export async function loadGalleryRow() {
  * @throws {Error} On a network or permission error.
  */
 export async function loadWorkRows() {
-  const { data, error } = await getClient()
+  const { data, error, status } = await getClient()
     .from('works')
     .select('id, name, year, kind, path, thumb_path, ratio, bytes, thumb_bytes')
     .order('created_at', { ascending: true });
-  if (error) throw error;
+  if (error) throw requestError(error, status);
   return /** @type {WorkRow[]} */ (data || []);
 }
 
@@ -76,22 +76,25 @@ export async function saveGalleryRow(data, baseUpdatedAt) {
   const client = getClient();
   const columns = galleryColumns(data);
   if (baseUpdatedAt === null) {
-    const { data: rows, error } = await client
+    const {
+      data: rows,
+      error,
+      status,
+    } = await client
       .from('gallery')
       .insert({ id: 1, ...columns })
       .select('updated_at');
     // 23505: the row exists after all, created from another device.
     if (error && error.code === '23505') throw conflictError();
-    if (error) throw error;
+    if (error) throw requestError(error, status);
     return String(rows[0].updated_at);
   }
-  const { data: rows, error } = await client
-    .from('gallery')
-    .update(columns)
-    .eq('id', 1)
-    .eq('updated_at', baseUpdatedAt)
-    .select('updated_at');
-  if (error) throw error;
+  const {
+    data: rows,
+    error,
+    status,
+  } = await client.from('gallery').update(columns).eq('id', 1).eq('updated_at', baseUpdatedAt).select('updated_at');
+  if (error) throw requestError(error, status);
   if (!rows || !rows.length) throw conflictError();
   return String(rows[0].updated_at);
 }
@@ -103,8 +106,8 @@ export async function saveGalleryRow(data, baseUpdatedAt) {
  * @throws {Error} On a network or permission error.
  */
 export async function loadGalleryVersion() {
-  const { data, error } = await getClient().from('gallery').select('updated_at').eq('id', 1).maybeSingle();
-  if (error) throw error;
+  const { data, error, status } = await getClient().from('gallery').select('updated_at').eq('id', 1).maybeSingle();
+  if (error) throw requestError(error, status);
   return data ? String(data.updated_at) : null;
 }
 
@@ -116,8 +119,8 @@ export async function loadGalleryVersion() {
  * @throws {Error} On a network or permission error.
  */
 export async function upsertWorkRow(row) {
-  const { error } = await getClient().from('works').upsert(row, { onConflict: 'id' });
-  if (error) throw error;
+  const { error, status } = await getClient().from('works').upsert(row, { onConflict: 'id' });
+  if (error) throw requestError(error, status);
 }
 
 /**
@@ -129,8 +132,8 @@ export async function upsertWorkRow(row) {
  * @throws {Error} On a network or permission error.
  */
 export async function updateWorkRow(id, fields) {
-  const { error } = await getClient().from('works').update(fields).eq('id', id);
-  if (error) throw error;
+  const { error, status } = await getClient().from('works').update(fields).eq('id', id);
+  if (error) throw requestError(error, status);
 }
 
 /**
@@ -141,8 +144,8 @@ export async function updateWorkRow(id, fields) {
  * @throws {Error} On a network or permission error.
  */
 export async function deleteWorkRow(id) {
-  const { error } = await getClient().from('works').delete().eq('id', id);
-  if (error) throw error;
+  const { error, status } = await getClient().from('works').delete().eq('id', id);
+  if (error) throw requestError(error, status);
 }
 
 /**

@@ -25,6 +25,13 @@ PGURL=postgres://... supabase/tests/run_local.sh # migrations + security checks,
 `npm run format` fixes formatting. CI runs all of the above before every deploy (`.github/workflows/pages.yml`). A push to main whose files already passed in an earlier run, such as merging a checked pull request, deploys without running them again (docs/DECISIONS.md ADR-020).
 Open the screenshots in `tests/out/`. Green tests do not prove it looks right.
 
+## Workflows
+| File | When | What |
+|---|---|---|
+| `.github/workflows/pages.yml` | Every push and pull request | Checks, then deploys `site/` to GitHub Pages from `main` |
+| `.github/workflows/keepalive.yml` | Every three days, or by hand | Calls `public.keepalive()` so the free Supabase project is not paused (ADR-025). Needs migration `0005` and the repository variables `SUPABASE_URL`, `SUPABASE_ANON_KEY` |
+| `.github/workflows/create-tag.yml` | By hand | Creates a phase tag and its release page |
+
 ## Code style
 - ES modules, `const` by default, `===` always, no globals except `THREE` and `window.GALLERY_CONFIG`.
 - Descriptive names. Constants in `UPPER_SNAKE_CASE`, functions and variables in `camelCase`, types in `PascalCase`.

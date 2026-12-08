@@ -32,6 +32,7 @@ import {
   urlWithoutAuthParams,
 } from './auth-rules.js';
 import { byId, el } from './dom.js';
+import { classifyCloudError, cloudErrorMessage } from './error-rules.js';
 import { PENDING_INVITE_KEY, isPlausibleToken, readInviteFragment, redeemMessage } from './invite-rules.js';
 import {
   connect,
@@ -55,7 +56,17 @@ import { clearOfflineCopy, loadOfflineCopy } from './storage/local.js';
  */
 
 const NO_ACCESS_TEXT = 'אין לך גישה. בקש קישור הזמנה.';
-const NETWORK_ERROR_TEXT = 'אין חיבור לשרת של הגלריה. בדקו את האינטרנט ונסו שוב.';
+
+/**
+ * The message for a failed connection or role check: no internet, server asleep or down, quota
+ * used up... (error-rules.js). The role is not known yet, so it speaks to anyone.
+ *
+ * @param {unknown} err The error.
+ * @returns {string} Hebrew message.
+ */
+function connectionErrorText(err) {
+  return cloudErrorMessage(classifyCloudError(err, navigator.onLine !== false), 'anyone');
+}
 
 /**
  * Sign out on this device and delete its cloud copies first.
@@ -347,7 +358,7 @@ async function showForRole(onEnter) {
     console.error('my_role failed', err);
     const copy = await loadOfflineCopy(email);
     const offlineRole = copy && (copy.role === 'admin' || copy.role === 'viewer') ? copy.role : null;
-    return showError(NETWORK_ERROR_TEXT, () => showForRole(onEnter), offlineRole && (() => enter(offlineRole)));
+    return showError(connectionErrorText(err), () => showForRole(onEnter), offlineRole && (() => enter(offlineRole)));
   }
   if (role === 'admin' || role === 'viewer') {
     enter(role);
@@ -382,7 +393,7 @@ export function runGate(config) {
         await currentSession();
       } catch (err) {
         console.error('Sign-in service unavailable', err);
-        return showError(NETWORK_ERROR_TEXT, start);
+        return showError(connectionErrorText(err), start);
       } finally {
         const clean = urlWithoutAuthParams(location.href);
         if (clean !== location.href) history.replaceState(history.state, '', clean);

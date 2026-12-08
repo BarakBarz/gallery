@@ -1,7 +1,7 @@
 -- Security checks 1 to 5 of SPEC.md section 9, run inside the database.
 --
 -- How to run: Supabase dashboard, SQL Editor, New query, paste this whole file, Run.
--- Run it AFTER every migration (0001, 0002, 0003, 0004...) and AFTER the admin bootstrap (otherwise the admin rows say SKIP).
+-- Run it AFTER every migration (0001, 0002, 0003, 0004, 0005...) and AFTER the admin bootstrap (otherwise the admin rows say SKIP).
 -- The result is one table, one row per check, with PASS or FAIL. Nothing is left behind: all
 -- test rows are created inside a block that is rolled back at the end.
 --
@@ -91,6 +91,8 @@ begin
       ['1', 'anon', 'call redeem_invite',  format('select public.redeem_invite(%L)', c_tok_valid), 'error'],
       ['1', 'anon', 'call redeem_invite_status', format('select public.redeem_invite_status(%L)', c_tok_valid), 'error'],
       ['1', 'anon', 'write gallery',       'with x as (update public.gallery set updated_at = now() returning 1) select count(*) from x', 'error|0'],
+      ['1', 'anon', 'keep-alive answers true (and nothing else)', 'select public.keepalive()', 'true'],
+      ['1', 'anon', 'keep-alive is the only function anon may call', $q$select string_agg(p.proname, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')$q$, 'keepalive'],
       -- 2. Signed in, not approved
       ['2', 'stranger', 'my_role is none',      'select public.my_role()', 'none'],
       ['2', 'stranger', 'read gallery',         'select count(*) from public.gallery', '0'],

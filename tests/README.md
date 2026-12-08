@@ -18,7 +18,7 @@ The plan screenshot sometimes shows a faint 150 px circle around the mouse (the 
 `smoke.py` replaces `config.js` with empty values, so it always tests local-only mode, whatever the deployed config holds.
 
 ## Sign-in gate
-`gate.py` (same setup, same arguments as `smoke.py`) tests the sign-in screens against a fake Supabase answered inside the test: signed out, email code with a bad email and a wrong code, unapproved, approved viewer (enters viewer mode), a server error with retry, and the admin path with sign-out. Invite links (SPEC.md check 6 and the browser side of check 5): the token leaves the address bar at once and is kept in `sessionStorage`; it is redeemed once after an email code and after the Google PKCE round trip (Google is sent the page address without it); it appears in no request URL and in no request body except the redeem call; each refusal (expired, full, revoked, invalid) shows its message; a failed redeem keeps the token for "try again"; an admin who opens a link spends nothing. Each scenario closes the previous one's page, so background 3D rendering does not slow the next. It serves supabase-js from `node_modules`, which also checks the integrity hash in `site/src/storage/cloud-auth.js`. Screenshots: `tests/out/gate_*.png` (phone-sized first).
+`gate.py` (same setup, same arguments as `smoke.py`) tests the sign-in screens against a fake Supabase answered inside the test: signed out, email code with a bad email and a wrong code, unapproved, approved viewer (enters viewer mode), a server error with retry (also the Phase 5 messages: server error, device offline, and a project restricted for its quota), and the admin path with sign-out. Invite links (SPEC.md check 6 and the browser side of check 5): the token leaves the address bar at once and is kept in `sessionStorage`; it is redeemed once after an email code and after the Google PKCE round trip (Google is sent the page address without it); it appears in no request URL and in no request body except the redeem call; each refusal (expired, full, revoked, invalid) shows its message; a failed redeem keeps the token for "try again"; an admin who opens a link spends nothing. Each scenario closes the previous one's page, so background 3D rendering does not slow the next. It serves supabase-js from `node_modules`, which also checks the integrity hash in `site/src/storage/cloud-auth.js`. Screenshots: `tests/out/gate_*.png` (phone-sized first).
 
 ## Cloud storage and sync
 `cloud.py` (same setup and arguments) tests Phase 3 against an in-memory fake of Supabase's tables and file storage (`fake_supabase.py`; it models requests and answers, not access rules, which `supabase/tests/` covers):
@@ -26,6 +26,7 @@ The plan screenshot sometimes shows a faint 150 px circle around the mouse (the 
 - Loading by distance: the sculpture in the other room is downloaded only after walking there; walking away and back, or reloading, downloads nothing again (device cache).
 - Offline: with the cloud unreadable, the device copy opens and the save mark says so.
 - Saving: nothing is written before the 1.5 s debounce, then exactly once; a failed save shows an error and is retried; a save after another device saved asks the owner.
+- Messages (Phase 5): a server error says the server does not answer and tapping the mark explains (Restore in Supabase); a 402 quota answer says the free quota is used up (Usage in Supabase); with the device offline the mark says there is no connection, and the edit is saved when it is back.
 - Upload (3000 × 2000 PNG becomes 1600 × 1067 WebP plus 400 px thumbnail), GLB upload with the right type, a fake `.glb` refused, rename, delete with its files.
 - Sign-out deletes the cached files and `gal-cloud` but keeps `gal`.
 Screenshots: `tests/out/cloud_*.png`, including phone-sized ones.
@@ -41,7 +42,7 @@ Screenshots: `tests/out/viewer_*.png`.
 The security checks (SPEC.md section 9, checks 1 to 5) live in `supabase/tests/`; see the README there.
 
 ## Unit tests
-`npm test` runs `tests/unit/*.test.js` with `node --test`. They cover the pure modules: walls and openings, collision and walkability, layout import validation (`layout.js`), art following its room, snapping and doors (`edit.js`), undo and redo (`history.js`), the upgrade of old saves (`state.js`), the sign-in input checks, role parsing and address-bar cleanup (`auth-rules.js`), and the invite rules (`invite-rules.js`).
+`npm test` runs `tests/unit/*.test.js` with `node --test`. They cover the pure modules: walls and openings, collision and walkability, layout import validation (`layout.js`), art following its room, snapping and doors (`edit.js`), undo and redo (`history.js`), the upgrade of old saves (`state.js`), the sign-in input checks, role parsing and address-bar cleanup (`auth-rules.js`), the invite rules (`invite-rules.js`), and the error and quota rules (`error-rules.js`: the error shapes supabase-js and `fetch` produce, Hebrew wording per reader, storage room before upload).
 
 If Chrome is already installed: `CHROME=/usr/bin/google-chrome`.
 

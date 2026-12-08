@@ -11,7 +11,7 @@
  */
 
 import { parseRedeemReason } from '../invite-rules.js';
-import { getClient } from './cloud-auth.js';
+import { getClient, requestError } from './cloud-auth.js';
 
 /** @typedef {import('../invite-rules.js').InviteRow} InviteRow */
 /** @typedef {import('../invite-rules.js').ViewerRow} ViewerRow */
@@ -28,12 +28,12 @@ const INVITE_COLUMNS = 'id, label, created_at, expires_at, max_uses, uses, revok
  * @throws {Error} On a network or permission error.
  */
 export async function createInvite(invite) {
-  const { data, error } = await getClient()
+  const { data, error, status } = await getClient()
     .from('invites')
     .insert({ token_hash: invite.tokenHash, label: invite.label, max_uses: invite.maxUses })
     .select(INVITE_COLUMNS)
     .single();
-  if (error) throw error;
+  if (error) throw requestError(error, status);
   return /** @type {InviteRow} */ (data);
 }
 
@@ -44,11 +44,11 @@ export async function createInvite(invite) {
  * @throws {Error} On a network or permission error.
  */
 export async function listInvites() {
-  const { data, error } = await getClient()
+  const { data, error, status } = await getClient()
     .from('invites')
     .select(INVITE_COLUMNS)
     .order('created_at', { ascending: false });
-  if (error) throw error;
+  if (error) throw requestError(error, status);
   return /** @type {InviteRow[]} */ (data || []);
 }
 
@@ -60,8 +60,8 @@ export async function listInvites() {
  * @throws {Error} On a network or permission error.
  */
 export async function revokeInvite(id) {
-  const { error } = await getClient().from('invites').update({ revoked: true }).eq('id', id);
-  if (error) throw error;
+  const { error, status } = await getClient().from('invites').update({ revoked: true }).eq('id', id);
+  if (error) throw requestError(error, status);
 }
 
 /**
@@ -71,11 +71,11 @@ export async function revokeInvite(id) {
  * @throws {Error} On a network or permission error.
  */
 export async function listViewers() {
-  const { data, error } = await getClient()
+  const { data, error, status } = await getClient()
     .from('viewers')
     .select('email, added_via, created_at, revoked')
     .order('created_at', { ascending: false });
-  if (error) throw error;
+  if (error) throw requestError(error, status);
   return /** @type {ViewerRow[]} */ (data || []);
 }
 
@@ -88,8 +88,8 @@ export async function listViewers() {
  * @throws {Error} On a network or permission error.
  */
 export async function removeViewer(email) {
-  const { error } = await getClient().from('viewers').update({ revoked: true }).eq('email', email);
-  if (error) throw error;
+  const { error, status } = await getClient().from('viewers').update({ revoked: true }).eq('email', email);
+  if (error) throw requestError(error, status);
 }
 
 /**
@@ -100,7 +100,7 @@ export async function removeViewer(email) {
  * @throws {Error} On a network error (the token is kept, so the visitor can try again).
  */
 export async function redeemInvite(token) {
-  const { data, error } = await getClient().rpc('redeem_invite_status', { p_token: token });
-  if (error) throw error;
+  const { data, error, status } = await getClient().rpc('redeem_invite_status', { p_token: token });
+  if (error) throw requestError(error, status);
   return parseRedeemReason(data);
 }

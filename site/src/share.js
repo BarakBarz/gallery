@@ -8,10 +8,11 @@
  * Must not: decide access. Hiding this screen from viewers is for tidiness; RLS lets only an
  * admin read or change invites and viewers. Must never store or log a token: only its hash
  * leaves the browser.
- * Depends on: invite-rules.js, storage/cloud-invites.js, panels.js, dom.js.
+ * Depends on: invite-rules.js, error-rules.js, storage/cloud-invites.js, panels.js, dom.js.
  */
 
 import { button, byId, el } from './dom.js';
+import { classifyCloudError, cloudErrorMessage } from './error-rules.js';
 import {
   DEFAULT_INVITE_USES,
   INVITE_LIFETIME_HOURS,
@@ -79,9 +80,19 @@ async function reload() {
     loadError = '';
   } catch (err) {
     console.warn('Share lists not loaded', err);
-    loadError = 'הרשימות לא נטענו. בדקו את החיבור ונסו שוב.';
+    loadError = `הרשימות לא נטענו. ${reasonText(err)}`;
   }
   render();
+}
+
+/**
+ * Why a request failed, for the owner (error-rules.js).
+ *
+ * @param {unknown} err The error.
+ * @returns {string} Hebrew message.
+ */
+function reasonText(err) {
+  return cloudErrorMessage(classifyCloudError(err, navigator.onLine !== false), 'admin');
 }
 
 /**
@@ -99,7 +110,7 @@ async function act(action, failText) {
     await action();
   } catch (err) {
     console.warn('Share action failed', err);
-    alert(failText);
+    alert(`${failText} ${reasonText(err)}`);
   }
   busy = false;
   await reload();
@@ -121,7 +132,7 @@ async function create(labelText, maxUsesText) {
       maxUses: clampMaxUses(maxUsesText),
     });
     freshLink = inviteLink(location.href, token);
-  }, 'הקישור לא נוצר. בדקו את החיבור ונסו שוב.');
+  }, 'הקישור לא נוצר.');
 }
 
 /**
@@ -241,7 +252,7 @@ function invitesList() {
             on: {
               click: () => {
                 if (confirm(`לבטל את הקישור "${invite.label || 'ללא שם'}"? מי שכבר נכנס בו נשאר.`)) {
-                  act(() => revokeInvite(invite.id), 'הקישור לא בוטל. בדקו את החיבור ונסו שוב.');
+                  act(() => revokeInvite(invite.id), 'הקישור לא בוטל.');
                 }
               },
             },
@@ -283,7 +294,7 @@ function viewersList() {
             on: {
               click: () => {
                 if (confirm(`להסיר את ${viewer.email}? הגישה נחסמת מיד. כדי לחזור יצטרכו קישור הזמנה חדש.`)) {
-                  act(() => removeViewer(viewer.email), 'הצופה לא הוסר. בדקו את החיבור ונסו שוב.');
+                  act(() => removeViewer(viewer.email), 'הצופה לא הוסר.');
                 }
               },
             },

@@ -61,10 +61,12 @@ def session_body(email):
 
 
 class FakeServer:
-    """Answers requests to the fake project. `role` is what my_role returns; None means HTTP 500."""
+    """Answers requests to the fake project. `role` is what my_role returns; None means an error
+    with HTTP status `role_status` (500 by default; 402 is a project restricted for its quota)."""
 
     def __init__(self):
         self.role = "none"
+        self.role_status = 500
         self.code_ok = True
         self.calls = []
         self.bodies = []             # request bodies, to find where the token travelled
@@ -104,7 +106,7 @@ class FakeServer:
             return await ok(self.redeem_answer)
         if url.path == "/rest/v1/rpc/my_role":
             if self.role is None:
-                return await ok({"message": "boom"}, 500)
+                return await ok({"message": "boom"}, self.role_status)
             return await ok(self.role)
         return await ok({"message": "not mocked: " + url.path}, 404)
 
@@ -250,14 +252,14 @@ async def main():
                 await page.screenshot(path=str(OUT / "gate_invite_expired_phone.png"))
             check(f"no console errors (invite {answer})", not errs, errs)
 
-        # 4d. Redeem fails for lack of connection: the token is kept and "try again" redeems it.
+        # 4d. Redeem fails (server error): the token is kept and "try again" redeems it.
         server = FakeServer()
         server.redeem_answer = None
         page, errs = await new_page(server)
         await page.goto(TARGET + "#invite=" + INVITE)
         await page.wait_for_selector("#gate-email")
         await sign_in_with_code(page)
-        await page.wait_for_function("()=>document.getElementById('gate').innerText.includes('אין חיבור')")
+        await page.wait_for_function("()=>document.getElementById('gate').innerText.includes('לא עונה')")
         check("invite offline: token kept for retry", await page.evaluate("()=>sessionStorage.getItem('gallery-invite')") == INVITE)
         server.redeem_answer = "ok"
         await page.click("#gate button")
@@ -284,8 +286,19 @@ async def main():
         await page.goto(TARGET)
         await page.wait_for_selector("#gate-email")
         await sign_in_with_code(page)
-        await page.wait_for_function("()=>document.getElementById('gate').innerText.includes('אין חיבור')")
-        check("role error: error screen shown", True)
+        await page.wait_for_function("()=>document.getElementById('gate').innerText.includes('לא עונה')")
+        check("role error: server error says the server does not answer", True)
+        await page.screenshot(path=str(OUT / "gate_server_error_phone.png"))
+        # 5b. Phase 5 messages: this device offline, then a project restricted for its free quota.
+        await page.context.set_offline(True)
+        await page.click("#gate button")
+        await page.wait_for_function("()=>document.getElementById('gate').innerText.includes('אין חיבור לאינטרנט')")
+        check("role error: device offline says no internet", True)
+        await page.context.set_offline(False)
+        server.role_status = 402
+        await page.click("#gate button")
+        await page.wait_for_function("()=>document.getElementById('gate').innerText.includes('מכסה')")
+        check("role error: quota (402) says the free quota is used up", True)
         server.role = "none"
         await page.click("#gate button")
         await page.wait_for_function("()=>document.getElementById('gate').innerText.includes('אין לך גישה')")

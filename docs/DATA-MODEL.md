@@ -88,7 +88,7 @@ An invite token from a `#invite=` link is kept in `sessionStorage` under `galler
 
 ## Database (Supabase)
 
-Tables, functions and policies are in `supabase/migrations/0001_init.sql`, with a `comment on` for each one. `0002_api_grants.sql` gives signed-in users (`authenticated`) table rights on `gallery`, `works`, `viewers` and `invites`, so their requests reach the RLS policies; `admins` gets none. Roles come from `public.admins` (by `auth.users` id) and `public.viewers` (by lower-case verified email); `my_role()` returns `admin`, `viewer` or `none`. `0003_storage_sync.sql` adds what Phase 3 needs (below). `0004_invites.sql` adds what Phase 4 needs (below).
+Tables, functions and policies are in `supabase/migrations/0001_init.sql`, with a `comment on` for each one. `0002_api_grants.sql` gives signed-in users (`authenticated`) table rights on `gallery`, `works`, `viewers` and `invites`, so their requests reach the RLS policies; `admins` gets none. Roles come from `public.admins` (by `auth.users` id) and `public.viewers` (by lower-case verified email); `my_role()` returns `admin`, `viewer` or `none`. `0003_storage_sync.sql` adds what Phase 3 needs (below). `0004_invites.sql` adds what Phase 4 needs (below). `0005_keepalive.sql` adds `keepalive()`, which answers `true` and reads no table; it is the only function signed-out callers may execute, used by the keep-alive workflow (docs/DECISIONS.md ADR-025). It changes no stored shape.
 
 **`gallery`** (one row, `id = 1`)
 | Column | Holds |
