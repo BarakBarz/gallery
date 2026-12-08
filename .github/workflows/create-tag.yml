@@ -1,7 +1,9 @@
 name: Create tag
 
-# Claude Code cloud sessions cannot push tags, so GitHub creates them.
-# Run by hand: Actions tab, "Create tag", "Run workflow".
+# Claude Code cloud sessions cannot push tags or create releases, so GitHub does it.
+# Run by hand (Actions tab, "Create tag", "Run workflow") or from a Claude Code session.
+# Creates the tag if it does not exist yet, then a release page for it if it has none.
+# Safe to run again for a tag that already exists: it only adds what is missing.
 
 on:
   workflow_dispatch:
@@ -10,9 +12,17 @@ on:
         description: Tag name, for example phase-2
         required: true
       ref:
-        description: Branch or full commit SHA
+        description: Branch or full commit SHA (ignored if the tag already exists)
         required: true
         default: main
+      title:
+        description: Release title, for example "שלב 2 - כניסה והרשאות" (empty = the tag name)
+        required: false
+        default: ''
+      notes:
+        description: Release notes (empty = list of changes made by GitHub)
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -24,9 +34,30 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
-      - name: Create and push the tag
+          fetch-depth: 0
+      - name: Create and push the tag (if missing)
         env:
           TAG: ${{ inputs.tag }}
         run: |
-          git tag "$TAG"
-          git push origin "refs/tags/$TAG"
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "Tag $TAG already exists at $(git rev-list -n 1 "$TAG"); keeping it."
+          else
+            git tag "$TAG"
+            git push origin "refs/tags/$TAG"
+          fi
+      - name: Create the release page (if missing)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          TITLE: ${{ inputs.title }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; nothing to do."
+            exit 0
+          fi
+          if [ -n "$NOTES" ]; then
+            gh release create "$TAG" --verify-tag --title "${TITLE:-$TAG}" --notes "$NOTES"
+          else
+            gh release create "$TAG" --verify-tag --title "${TITLE:-$TAG}" --generate-notes
+          fi

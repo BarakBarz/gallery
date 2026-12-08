@@ -36,7 +36,7 @@ Open the screenshots in `tests/out/`. Green tests do not prove it looks right.
 ## Commits and versions
 - [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`. Example: `fix(plan): keep art on the wall when a room is rotated`.
 - [Semantic Versioning](https://semver.org/). Record every user-visible change in `CHANGELOG.md` ([Keep a Changelog](https://keepachangelog.com/) format) in the same commit.
-- Tag each finished phase. Cloud sessions cannot push tags: use the "Create tag" workflow in the Actions tab.
+- Tag each finished phase. Cloud sessions cannot push tags or create releases: use the "Create tag" workflow (Actions tab, or dispatched from a Claude Code session). It creates the tag if missing and a release page for it, and can be re-run safely.
 
 ## Pull request checklist
 - [ ] Lint, format, unit tests and smoke test pass; screenshots checked.
