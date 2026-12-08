@@ -1,0 +1,24 @@
+{
+  "name": "virtual-gallery",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Private 3D gallery of a child's artworks. Static site, no build step.",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint --max-warnings 0 .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc -p jsconfig.json",
+    "test": "node --test \"tests/unit/*.test.js\"",
+    "serve": "python3 -m http.server -d site 8080"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "eslint-plugin-jsdoc": "65.7.4",
+    "globals": "17.15.0",
+    "prettier": "3.10.2",
+    "three": "0.128.0",
+    "typescript": "7.0.2"
+  }
+}

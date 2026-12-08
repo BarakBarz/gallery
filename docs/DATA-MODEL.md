@@ -1,6 +1,8 @@
 # Data model
 
-All shapes below are what the app holds in memory and, today, saves to IndexedDB (`gal`, key `s`). Phase 3 stores the same JSON in Supabase (see `supabase/migrations/0001_init.sql`). Keep this file in sync with the code.
+All shapes below are what the app holds in memory and, today, saves to IndexedDB (database `gal`, object store `k`, key `s`; see `site/src/storage/local.js`). Phase 3 stores the same JSON in Supabase (see `supabase/migrations/0001_init.sql`). The same shapes are defined once in code as JSDoc typedefs in `site/src/state.js` (`GalleryState`, `Room`, `Door`, `Layout`, `Work`, `Artwork`, `Pedestal`). Keep this file and those typedefs in sync.
+
+The short field names (`w`, `a`, `p`, `L`, `k`, `n`...) are what existing users already have saved. Code uses descriptive variable names, but the saved field names stay as they are; renaming one needs a migration in `migrateSavedState`.
 
 ## State `S`
 
@@ -63,12 +65,16 @@ All shapes below are what the app holds in memory and, today, saves to IndexedDB
 2. Ids are unique within their collection.
 3. `Artwork.w` refers to an image work, `Pedestal.m` to a model work or `null`. Missing works are skipped when rendering, never crash.
 4. Room sizes respect the limits above. Imports are validated and clamped.
-5. The player position must satisfy `ok(x, z)`; otherwise it is moved into the first room.
+5. The player position must satisfy `canStand(x, z)` (`world.js`); otherwise it is moved into the first room.
 
 ## Layout export file
 
 `{ "type": "gallery-layout", "v": 1, "rooms": Room[], "doors": Door[] }`. It contains no images and no artwork. Artworks and pedestals whose `rid` still exists are kept on import, others are dropped.
 
+## Runtime state (never saved)
+
+`session` in `state.js` (typedef `Session`): view mode, edit toggle, first or third person, player position and look angles, chosen hang size, the nail (`cursor`), a lifted pedestal, the selected room, and dirty flags. `history` holds the undo and redo stacks. Neither is stored anywhere.
+
 ## Versioning
 
-There is no schema version field yet. Add `v` to the saved state and the cloud `gallery` row in Phase 2, and keep a `migrate(state)` function in `state.js` that upgrades older saves (the first migration is: old saves without `rid` get the nearest room).
+There is no schema version field yet. `migrateSavedState(saved)` in `state.js` upgrades older saves on every load: it fills missing room styles, gives artworks and pedestals without `rid` the nearest room, removes the legacy pedestal flag `up`, defaults a missing work year to `''`, and strips file extensions from old image names. It is unit tested in `tests/unit/state.test.js`. Add `v` to the saved state and the cloud `gallery` row in Phase 2, and branch on it inside `migrateSavedState`.

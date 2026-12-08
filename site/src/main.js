@@ -1,0 +1,96 @@
+// @ts-check
+/**
+ * @file Entry point: wires the modules together, boots the app and runs the frame loop.
+ *
+ * Owns: boot order, the top toolbar buttons, window resize, the requestAnimationFrame loop.
+ * Must not: contain feature logic. If something here grows, it belongs in a module.
+ * Depends on: every other module (it is the only one that should).
+ *
+ * Boot: start with the default gallery so something shows at once, then load the save from
+ * IndexedDB and rebuild with it.
+ */
+
+import { redo, undo, updateHistoryButtons } from './app.js';
+import { rebuildArtworks } from './artworks.js';
+import { initControls, updateGalleryFrame } from './controls.js';
+import { IS_COARSE_POINTER, onClick } from './dom.js';
+import { showExport, showTemplates } from './layout-io.js';
+import { initSettingsPanel, openSettings } from './panels.js';
+import { drawPlan, initPlan, openPlan, resizePlanCanvas } from './plan.js';
+import { createDefaultState, migrateSavedState, replaceState, session } from './state.js';
+import { loadState } from './storage/local.js';
+import { installTestHooks } from './test-hooks.js';
+import { applyQuality, buildWorld, camera, fixPlayerPosition, renderer, resizeRenderer, scene } from './world.js';
+
+/** Longest frame step used for movement, seconds. Stops a jump after the tab was in the background. */
+const MAX_FRAME_SECONDS = 0.05;
+
+let lastFrameTime = performance.now();
+
+/**
+ * One animation frame: draw the plan, or move and render the 3D gallery.
+ *
+ * @param {number} time Frame timestamp from requestAnimationFrame, milliseconds.
+ * @returns {void}
+ */
+function tick(time) {
+  requestAnimationFrame(tick);
+  const dt = Math.min(MAX_FRAME_SECONDS, (time - lastFrameTime) / 1e3);
+  lastFrameTime = time;
+  if (session.mode === 'plan') {
+    drawPlan();
+    return;
+  }
+  updateGalleryFrame(dt);
+  renderer.render(scene, camera);
+}
+
+/**
+ * Resize both the 3D view and the plan canvas to the window.
+ *
+ * @returns {void}
+ */
+function resizeAll() {
+  resizeRenderer();
+  resizePlanCanvas();
+}
+
+/**
+ * Start the app.
+ *
+ * @returns {void}
+ */
+function boot() {
+  replaceState(createDefaultState(IS_COARSE_POINTER));
+  const historyActions = { undo, redo };
+  initControls(historyActions);
+  initPlan(historyActions);
+  initSettingsPanel();
+  onClick('settings-open', openSettings);
+  onClick('plan-open', openPlan);
+  onClick('templates-open', showTemplates);
+  onClick('export-open', showExport);
+  addEventListener('resize', resizeAll);
+  installTestHooks();
+
+  resizeAll();
+  applyQuality();
+  buildWorld();
+  updateHistoryButtons();
+  requestAnimationFrame(tick);
+
+  loadState().then((saved) => {
+    if (saved) {
+      replaceState(migrateSavedState(saved, IS_COARSE_POINTER));
+      applyQuality();
+      buildWorld();
+      fixPlayerPosition();
+      rebuildArtworks();
+      updateHistoryButtons();
+    } else {
+      rebuildArtworks();
+    }
+  });
+}
+
+boot();
