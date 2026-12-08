@@ -18,10 +18,9 @@ create schema if not exists auth;
 create schema if not exists storage;
 grant usage on schema public, extensions, auth, storage to anon, authenticated, service_role;
 
--- Supabase's defaults: every new table and function in public is granted to the API roles.
--- RLS and explicit revokes are what actually protect the data, exactly as in production.
-alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
-alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+-- No default grants on new tables in public, like newer Supabase projects: the migrations must
+-- grant what the app needs explicitly (0002_api_grants.sql). Older projects did grant everything
+-- by default; the checks accept both where it makes no difference (refused, or zero rows).
 
 create table if not exists auth.users (
   id    uuid primary key default gen_random_uuid(),

@@ -81,7 +81,7 @@ With a backend configured, supabase-js keeps the signed-in session in `localStor
 
 ## Database (Supabase)
 
-Tables, functions and policies are in `supabase/migrations/0001_init.sql`, with a `comment on` for each one. Roles come from `public.admins` (by `auth.users` id) and `public.viewers` (by lower-case verified email); `my_role()` returns `admin`, `viewer` or `none`. In Phase 2 the app only calls `my_role()`; the `gallery` and `works` tables are written from Phase 3.
+Tables, functions and policies are in `supabase/migrations/0001_init.sql`, with a `comment on` for each one. `0002_api_grants.sql` gives signed-in users (`authenticated`) table rights on `gallery`, `works`, `viewers` and `invites`, so their requests reach the RLS policies; `admins` gets none. Roles come from `public.admins` (by `auth.users` id) and `public.viewers` (by lower-case verified email); `my_role()` returns `admin`, `viewer` or `none`. In Phase 2 the app only calls `my_role()`; the `gallery` and `works` tables are written from Phase 3.
 
 ## Versioning
 
