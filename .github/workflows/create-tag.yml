@@ -1,0 +1,32 @@
+name: Create tag
+
+# Claude Code cloud sessions cannot push tags, so GitHub creates them.
+# Run by hand: Actions tab, "Create tag", "Run workflow".
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag name, for example phase-2
+        required: true
+      ref:
+        description: Branch or full commit SHA
+        required: true
+        default: main
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Create and push the tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          git tag "$TAG"
+          git push origin "refs/tags/$TAG"

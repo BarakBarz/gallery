@@ -34,7 +34,7 @@ Open the screenshots in `tests/out/`. Green tests do not prove it looks right.
 ## Commits and versions
 - [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`. Example: `fix(plan): keep art on the wall when a room is rotated`.
 - [Semantic Versioning](https://semver.org/). Record every user-visible change in `CHANGELOG.md` ([Keep a Changelog](https://keepachangelog.com/) format) in the same commit.
-- Tag each finished phase.
+- Tag each finished phase. Cloud sessions cannot push tags: use the "Create tag" workflow in the Actions tab.
 
 ## Pull request checklist
 - [ ] Lint, format, unit tests and smoke test pass; screenshots checked.
