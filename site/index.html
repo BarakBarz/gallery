@@ -363,6 +363,35 @@
       #account:empty {
         display: none;
       }
+      /* Cloud save mark (cloud-sync.js): bottom right, clear of the joystick on the left and above
+         the hint line. */
+      #sync {
+        position: fixed;
+        right: 8px;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+        z-index: 6;
+        font-size: 12px;
+        padding: 4px 10px;
+        border-radius: 12px;
+        background: rgba(28, 20, 16, 0.8);
+        color: var(--fg);
+        pointer-events: none;
+      }
+      /* In the plan editor the tool bar and the room panel take the bottom; sit top left, under the
+         top bar (two rows on a phone). */
+      body.pm #sync {
+        bottom: auto;
+        right: auto;
+        left: 8px;
+        top: calc(env(safe-area-inset-top, 0px) + 100px);
+      }
+      #sync[data-status='error'],
+      #sync[data-status='conflict'] {
+        background: #8a2a1af0;
+      }
+      #cloud:empty {
+        display: none;
+      }
     </style>
   </head>
   <body>
@@ -407,11 +436,15 @@
         </select>
       </div>
       <div id="wl"></div>
+      <!-- Cloud mode only (cloud-sync.js): storage used, download budget, migration button. -->
+      <div id="cloud"></div>
       <div id="account"></div>
       <p><button id="sp-close">סגור</button></p>
     </div>
     <!-- Shown over everything until sign-in and role are settled (gate.js). Unused in local-only mode. -->
     <div id="gate" hidden></div>
+    <!-- Saved / saving / error mark, cloud mode only. -->
+    <div id="sync" role="status" hidden></div>
     <!-- Public backend settings; empty values mean local-only mode. -->
     <script src="config.js"></script>
     <!-- Three.js r128 stays a global script (docs/DECISIONS.md ADR-001). -->

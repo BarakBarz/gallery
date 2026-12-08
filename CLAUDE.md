@@ -8,7 +8,7 @@ A private 3D virtual gallery of a child's artworks. Visitors walk through rooms 
 The owner is not a developer. Explain decisions briefly in plain language, in Hebrew when talking to them. Keep all in-app text in Hebrew, RTL.
 
 ## Current state
-- `site/index.html` holds markup and styles; the code is in ES modules under `site/src/` (split in Phase 1b, see docs/ARCHITECTURE.md section 8). Three.js r128 from a CDN, state kept in the browser's IndexedDB (database `gal`). The older single-file version is published as a Claude artifact.
+- `site/index.html` holds markup and styles; the code is in ES modules under `site/src/` (split in Phase 1b, see docs/ARCHITECTURE.md section 9). Three.js r128 from a CDN. Local-only mode keeps the state in the browser's IndexedDB (database `gal`); with a backend, the admin's gallery lives in Supabase (Phase 3, docs/ARCHITECTURE.md section 8). The older single-file version is published as a Claude artifact.
 - Main parts: layout engine (`layout.js`, `computeGeometry`: rooms as rectangles, walls and openings computed from them), room edits (`edit.js`, `applyRoomEdit`), world build (`world.js`, `buildWorld`), artworks and pedestals (`artworks.js`), 3D input and picking (`controls.js`) and menus (`art-menu.js`), undo/redo (`history.js`, 10 steps, snapshots of layout + artworks + pedestals), top-down plan editor (`plan.js`, `drawPlan`), room panel, templates, layout export/import, quality levels.
 - State shape (`state` in `state.js`, the `S` of the docs): `{w: works[], a: artworks[], p: pedestals[], L: {rooms[], doors[]}, q: quality}`. Artworks and pedestals carry `rid` (the room they belong to) and move with their room when the room is edited.
 

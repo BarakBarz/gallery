@@ -9,6 +9,7 @@ import {
   isWalkable,
   makeRoom,
   roomIdAt,
+  roomIdsWithin,
   validateLayoutImport,
   wallExtent,
 } from '../../site/src/layout.js';
@@ -126,6 +127,18 @@ test('roomIdAt finds the containing or nearest room', () => {
   assert.equal(roomIdAt(layout.rooms, 15, 5), 'B');
   assert.equal(roomIdAt(layout.rooms, -4, 5), 'A');
   assert.equal(roomIdAt([], 0, 0), null);
+});
+
+test('roomIdsWithin: the room you stand in, plus rooms within the distance', () => {
+  const rooms = [...pair().rooms, makeRoom('room', 'C', 30, 0, 10, 10, { id: 'C' })];
+  assert.deepEqual([...roomIdsWithin(rooms, 5, 5, 0)], ['A']);
+  assert.deepEqual([...roomIdsWithin(rooms, 5, 5, 5)].sort(), ['A', 'B']);
+  // 7 m from C's left edge: outside a 5 m radius, inside a 15 m one.
+  assert.deepEqual([...roomIdsWithin(rooms, 23, 5, 5)].sort(), ['B']);
+  assert.deepEqual([...roomIdsWithin(rooms, 23, 5, 15)].sort(), ['A', 'B', 'C']);
+  // Distance is to the nearest point of the rectangle, corners included (3-4-5 triangle).
+  assert.deepEqual([...roomIdsWithin(rooms, 43, 14, 5)], ['C']);
+  assert.deepEqual([...roomIdsWithin(rooms, 43, 14, 4.9)], []);
 });
 
 test('validateLayoutImport accepts a clean export and keeps ids', () => {

@@ -62,7 +62,11 @@ import { DEFAULT_TEMPLATE_KEY, DEFAULT_WALL_COLOR, FLOOR_TYPES, TEMPLATES, roomI
  * @property {string} y Year or age, free text.
  * @property {'i'|'g'} t Image or GLB model.
  * @property {number} [r] Width divided by height (images only).
- * @property {any} d Data URL (image) or ArrayBuffer (GLB) in local mode.
+ * @property {any} [d] Local mode only: data URL (image) or ArrayBuffer (GLB).
+ * @property {string} [path] Cloud mode only: object path of the file in the private bucket.
+ * @property {string} [thumb] Cloud mode only: object path of the 400 px thumbnail (images).
+ * @property {number} [bytes] Cloud mode only: stored size of the file, bytes.
+ * @property {number} [thumbBytes] Cloud mode only: stored size of the thumbnail, bytes.
  */
 
 /**
@@ -138,6 +142,7 @@ import { DEFAULT_TEMPLATE_KEY, DEFAULT_WALL_COLOR, FLOOR_TYPES, TEMPLATES, roomI
  * @property {string|null} spawnRoomId Room to walk into when leaving the plan ("go here").
  * @property {string|null} selectedRoomId Room selected in the plan editor.
  * @property {boolean} planDirty The plan canvas needs redrawing.
+ * @property {boolean} cloud True when the gallery lives in the cloud (admin signed in); false in local-only mode.
  */
 
 /** Saved gallery data. Filled by main.js at boot; never replaced, only changed in place. */
@@ -157,6 +162,7 @@ export const session = /** @type {Session} */ ({
   spawnRoomId: null,
   selectedRoomId: null,
   planDirty: true,
+  cloud: false,
 });
 
 /** Undo and redo stacks, 10 steps each. */

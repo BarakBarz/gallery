@@ -13,7 +13,7 @@ import { finishGalleryEdit, recordHistory, save, snapshot } from './app.js';
 import { DEFAULT_PEDESTAL_HEIGHT_M, applyModelTransform, rebuildArtworks, rebuildPedestal } from './artworks.js';
 import { button, byId, el } from './dom.js';
 import { DEFAULT_CEILING_M, roomIdAt } from './layout.js';
-import { closePanels, showPanel } from './panels.js';
+import { closePanels, showPanel, thumbnailImage } from './panels.js';
 import { session, state } from './state.js';
 import { makeId } from './util.js';
 import { canStand, nailMarker } from './world.js';
@@ -57,7 +57,7 @@ function worksGrid(kind, onPick) {
     { className: 'grid' },
     works.map((work) =>
       kind === 'i'
-        ? el('img', { props: { src: work.d }, on: { click: () => onPick(work.id) } })
+        ? thumbnailImage(work, () => onPick(work.id))
         : el('div', { className: 't', on: { click: () => onPick(work.id) } }, ['📦', el('br'), work.n]),
     ),
   );

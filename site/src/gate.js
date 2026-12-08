@@ -7,10 +7,14 @@
  * Must not: grant access. It only chooses a screen from what the database answers (`my_role`);
  * every read and write is still checked by RLS. Must not start the gallery itself: it resolves
  * a promise and main.js boots.
- * Depends on: auth-rules.js, storage/cloud-auth.js, dom.js.
+ * Depends on: auth-rules.js, storage/cloud-auth.js, storage/local.js, storage/file-cache.js, dom.js.
  *
- * Phase 2 scope: an admin gets the full app (still saving to this browser until Phase 3); an
- * approved viewer sees a "coming soon" screen until viewer mode lands in Phase 4.
+ * Scope until Phase 4: an admin gets the full app, saving to the cloud (Phase 3); an approved
+ * viewer sees a "coming soon" screen until viewer mode lands in Phase 4.
+ * Signing out also deletes this device's cloud copies (files and gallery), so a shared device
+ * keeps nothing. If the role check fails for lack of connection and this device holds the
+ * admin's own offline copy, the gate offers to open that copy; every write still goes through
+ * the database's rules once the connection is back.
  */
 
 import {
@@ -33,12 +37,24 @@ import {
   signOut,
   verifyEmailCode,
 } from './storage/cloud-auth.js';
+import { clearFileCache } from './storage/file-cache.js';
+import { clearOfflineCopy, loadOfflineCopy } from './storage/local.js';
 
 /** @typedef {import('./auth-rules.js').BackendConfig} BackendConfig */
 /** @typedef {{email: string}} Account Who is signed in, for the account row. */
 
 const NO_ACCESS_TEXT = 'אין לך גישה. בקש קישור הזמנה.';
 const NETWORK_ERROR_TEXT = 'אין חיבור לשרת של הגלריה. בדקו את האינטרנט ונסו שוב.';
+
+/**
+ * Sign out on this device and delete its cloud copies first.
+ *
+ * @returns {Promise<void>} Resolves when signed out.
+ */
+async function signOutAndForget() {
+  await Promise.all([clearFileCache(), clearOfflineCopy()]);
+  await signOut();
+}
 
 /**
  * Replace the gate's content with one card and show it.
@@ -79,7 +95,7 @@ function signedInRow(email, afterSignOut) {
       text: 'יציאה',
       on: {
         click: async () => {
-          await signOut();
+          await signOutAndForget();
           afterSignOut();
         },
       },
@@ -102,10 +118,15 @@ function showBusy(text) {
  *
  * @param {string} text Message for the user.
  * @param {() => void} retry What "try again" does.
+ * @param {(() => void)|null} [openOffline] When given, a second button opens this device's saved copy.
  * @returns {void}
  */
-function showError(text, retry) {
-  showCard([line(text, 'gate-error'), el('button', { text: 'נסו שוב', on: { click: retry } })]);
+function showError(text, retry, openOffline = null) {
+  showCard([
+    line(text, 'gate-error'),
+    el('button', { text: 'נסו שוב', on: { click: retry } }),
+    openOffline && el('button', { text: 'פתיחת העותק השמור במכשיר', id: 'gate-offline', on: { click: openOffline } }),
+  ]);
 }
 
 /**
@@ -239,7 +260,21 @@ async function showForRole(onAdmin) {
     role = await fetchRole();
   } catch (err) {
     console.error('my_role failed', err);
-    return showError(NETWORK_ERROR_TEXT, () => showForRole(onAdmin));
+    const copy = await loadOfflineCopy(email);
+    /**
+     * Open the admin's own copy on this device while the cloud cannot be reached.
+     *
+     * @returns {void}
+     */
+    const openOffline = () => {
+      byId('gate').hidden = true;
+      onAdmin({ email });
+    };
+    return showError(
+      NETWORK_ERROR_TEXT,
+      () => showForRole(onAdmin),
+      copy && copy.role === 'admin' ? openOffline : null,
+    );
   }
   if (role === 'admin') {
     byId('gate').hidden = true;
@@ -305,7 +340,7 @@ export function showAccount(account) {
   byId('account').replaceChildren(
     el('span', { text: 'מחובר/ת בתור ' }),
     el('bdi', { text: account.email }),
-    el('button', { text: 'יציאה', id: 'sign-out', on: { click: () => signOut() } }),
+    el('button', { text: 'יציאה', id: 'sign-out', on: { click: () => signOutAndForget() } }),
   );
   getClient().auth.onAuthStateChange((event) => {
     if (event === 'SIGNED_OUT') location.reload();

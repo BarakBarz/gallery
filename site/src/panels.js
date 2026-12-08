@@ -5,17 +5,30 @@
  *
  * Owns: opening and closing #mp and #sp, the works list, uploads, the quality setting.
  * Must not: contain editing rules for rooms or art (see art-menu.js, room-panel.js).
- * Depends on: dom.js, state.js, app.js, artworks.js, world.js.
+ * Depends on: dom.js, state.js, app.js, artworks.js, world.js, media.js, cloud-sync.js.
+ *
+ * In cloud mode (session.cloud) uploads, renames and deletes go to cloud-sync.js, and the quality
+ * setting stays on this device; in local-only mode everything works as before.
  */
 
 import { save } from './app.js';
 import { rebuildArtworks } from './artworks.js';
+import {
+  deleteCloudWork,
+  renderCloudSection,
+  saveCloudQuality,
+  saveCloudWork,
+  uploadCloudFiles,
+} from './cloud-sync.js';
 import { button, byId, el } from './dom.js';
+import { showThumbnail } from './media.js';
 import { session, state } from './state.js';
 import { makeId } from './util.js';
 import { applyQuality } from './world.js';
 
-/** Longest side of an uploaded image after resizing, pixels. Keeps saves small. */
+/** @typedef {import('./state.js').Work} Work */
+
+/** Longest side of an uploaded image after resizing in local-only mode, pixels. Keeps saves small. */
 const MAX_IMAGE_SIDE_PX = 1400;
 /** JPEG quality of resized uploads. */
 const JPEG_QUALITY = 0.85;
@@ -51,6 +64,7 @@ export function closePanels() {
  */
 export function openSettings() {
   renderWorksList();
+  renderCloudSection();
   /** @type {HTMLSelectElement} */ (byId('qs')).value = String(state.q);
   byId('mp').classList.remove('on');
   byId('sp').classList.add('on');
@@ -66,7 +80,24 @@ export function setQuality(value) {
   state.q = /** @type {0|1|2} */ (+value);
   applyQuality();
   rebuildArtworks();
-  save();
+  // Per device: in cloud mode it stays in this browser and never triggers a gallery save.
+  if (session.cloud) saveCloudQuality(state.q);
+  else save();
+}
+
+/**
+ * A clickable thumbnail of an image work.
+ *
+ * @param {Work} work Image work.
+ * @param {() => void} [onClick] Click handler.
+ * @returns {HTMLImageElement} The image; its picture arrives when loaded.
+ */
+export function thumbnailImage(work, onClick) {
+  const image = /** @type {HTMLImageElement} */ (
+    el('img', { attrs: { alt: '' }, on: onClick ? { click: onClick } : {} })
+  );
+  showThumbnail(image, work);
+  return image;
 }
 
 /**
@@ -74,7 +105,7 @@ export function setQuality(value) {
  *
  * @returns {void}
  */
-function renderWorksList() {
+export function renderWorksList() {
   const list = byId('wl');
   if (!state.w.length) {
     list.replaceChildren(el('p', { className: 'm', text: 'עדיין אין יצירות. העלה תמונות או מודל.' }));
@@ -83,7 +114,7 @@ function renderWorksList() {
   list.replaceChildren(
     ...state.w.map((work) =>
       el('div', { className: 'wr' }, [
-        work.t === 'i' ? el('img', { props: { src: work.d } }) : el('div', { className: 't', text: '📦' }),
+        work.t === 'i' ? thumbnailImage(work) : el('div', { className: 't', text: '📦' }),
         el('div', { className: 'wf' }, [
           el('input', {
             props: { value: work.n, placeholder: 'שם היצירה' },
@@ -112,7 +143,8 @@ function renameWork(workId, field, value) {
   const work = state.w.find((candidate) => candidate.id === workId);
   if (!work) return;
   work[field] = value;
-  save();
+  if (session.cloud) saveCloudWork(work);
+  else save();
   rebuildArtworks();
 }
 
@@ -124,26 +156,37 @@ function renameWork(workId, field, value) {
  * @returns {void}
  */
 function deleteWork(workId) {
+  const deleted = state.w.find((work) => work.id === workId);
+  if (!deleted) return;
+  // Cloud files are gone for every viewer and cannot be restored, so ask first.
+  if (session.cloud && !confirm(`למחוק את "${deleted.n}" מהגלריה? אי אפשר לבטל.`)) return;
   state.w = state.w.filter((work) => work.id !== workId);
   state.a = state.a.filter((art) => art.w !== workId);
   state.p.forEach((pedestal) => {
     if (pedestal.m === workId) pedestal.m = null;
   });
   rebuildArtworks();
-  save();
+  if (session.cloud) deleteCloudWork(deleted);
+  else save();
   renderWorksList();
   session.planDirty = true;
 }
 
 /**
- * Add uploaded files to the library. Images are resized to 1400 px on the long side and stored
- * as JPEG data URLs; GLB models are stored as raw bytes. Unreadable files are skipped.
+ * Add uploaded files to the library. Cloud mode: see uploadCloudFiles. Local-only mode: images
+ * are resized to 1400 px on the long side and stored as JPEG data URLs; GLB models are stored as
+ * raw bytes. Unreadable files are skipped.
  *
  * @param {HTMLInputElement} input File input (cleared afterwards so the same file can be picked again).
  * @param {'i'|'g'} kind Image or GLB model.
  * @returns {Promise<void>} Resolves when all files were read and the state was saved.
  */
 async function uploadFiles(input, kind) {
+  if (session.cloud) {
+    const files = Array.from(input.files || []);
+    input.value = '';
+    return uploadCloudFiles(files, kind);
+  }
   for (const file of Array.from(input.files || [])) {
     try {
       const id = makeId();

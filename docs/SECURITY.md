@@ -12,14 +12,16 @@ Content: a child's artworks. Treat it as private family material.
 
 ## Controls
 1. **Access in the database.** RLS is enabled on every table. Reads need `is_admin()` or `is_viewer()`. Writes need `is_admin()`. Signed-out requests get nothing. The client UI hides controls, but never is the control. Table rights are granted explicitly (`0002_api_grants.sql`), only to signed-in users and never on `admins`; they only let a request reach the policies.
-2. **Private storage.** The bucket is private. Files are fetched through signed URLs with a short life (10 to 60 minutes). Upload, update and delete are admin only.
+2. **Private storage.** The bucket is private. Files are fetched through signed URLs that live 30 minutes and are used at once; the app never shows or stores a signed URL. Upload, update and delete are admin only. Object names are content hashes under `works/<id>/`; `objectPath` refuses ids or extensions that could leave that folder.
 3. **Identity.** Only providers that verify the email: Google and the email one-time code. Password and anonymous sign-in are off. Viewers are matched on the verified lower-case email in the JWT.
 4. **Invites.** 256-bit random token, only its SHA-256 hash is stored, 24-hour lifetime, limited uses, revocable. The link carries the token in the URL fragment so servers never see it, and the app removes it from the address bar after reading it. Redemption is a single database function, so there is no separate server to attack.
 5. **Sign-in screens are not the control.** With a backend configured, `gate.js` shows the app only when `my_role()` answers `admin`, and otherwise a sign-in, no-access or waiting screen. That only chooses what to show; a user who bypasses it in the browser still gets nothing from the database. Google returns through the PKCE flow (a one-time `?code=` exchanged by the library), and the app removes it from the address bar right away. Email sign-in uses a typed one-time code, not a link. The Supabase library is pinned and integrity-checked (ADR-013).
 6. **Admin is granted only by SQL** in the Supabase console. Nothing in the app can create an admin.
 7. **Least privilege functions.** Security-definer functions fix `search_path` to empty and use schema-qualified names. Anonymous callers have no execute rights.
 8. **Content handling.** Anything from the database or a file name is inserted into the page as text, never as HTML. This includes work names, years and labels.
-9. **Upload limits.** File size and MIME allow-list on the bucket; client-side checks before upload.
+9. **Upload limits.** File size and MIME allow-list on the bucket; client-side checks before upload (images over 25 MB and models over 30 MB refused, models must start with the GLB header). Images are re-encoded in the browser, which also drops their metadata (for example the GPS position a phone photo may carry).
+10. **Copies on the device.** Files the device has shown are kept in Cache Storage, and the last gallery state in IndexedDB `gal-cloud`, so returning visits cost no downloads and the gallery opens offline. Both are deleted when the user signs out (ADR-019). They are readable by anyone who uses that browser profile, like any page the browser has shown. The gate offers the offline copy only to the same signed-in account, and only when the role check could not reach the server; it grants nothing in the database.
+11. **Saves cannot fake their version.** `gallery.updated_at` is set by a database trigger, so a client cannot hide a conflicting save behind a made-up timestamp (`0003_storage_sync.sql`).
 
 ## Supabase settings that are part of security
 Not in the repo, so check them by hand in the dashboard:
@@ -31,6 +33,7 @@ Not in the repo, so check them by hand in the dashboard:
 ## Known limits (be honest with the owner)
 - An approved viewer keeps access until removed, and can be removed at any time. Already issued signed URLs work until they expire.
 - An approved viewer can save images they can see. This is a viewing tool, not copy protection.
+- A removed viewer keeps the files already cached on their device until they sign out or clear the browser. The database refuses them everything new at once.
 - Anyone can try to sign up with an email, which triggers a verification mail to that address. They get no access, but it is a nuisance vector. Add a CAPTCHA if abuse appears.
 - Free email sending is rate limited until custom SMTP is configured.
 

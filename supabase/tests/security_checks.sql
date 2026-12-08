@@ -1,7 +1,7 @@
 -- Security checks 1 to 5 of SPEC.md section 9, run inside the database.
 --
 -- How to run: Supabase dashboard, SQL Editor, New query, paste this whole file, Run.
--- Run it AFTER 0001_init.sql and AFTER the admin bootstrap (otherwise the admin rows say SKIP).
+-- Run it AFTER every migration (0001, 0002, 0003...) and AFTER the admin bootstrap (otherwise the admin rows say SKIP).
 -- The result is one table, one row per check, with PASS or FAIL. Nothing is left behind: all
 -- test rows are created inside a block that is rolled back at the end.
 --
@@ -137,6 +137,8 @@ begin
       ['4', 'admin', 'remove a viewer',         format('with x as (update public.viewers set revoked = true where email = %L returning 1) select count(*) from x', c_viewer), '1'],
       ['4', 'admin', 'read storage files',      'select count(*) from storage.objects where bucket_id = ''gallery''', '>=1'],
       ['4', 'admin', 'upload a file',           'with x as (insert into storage.objects (bucket_id, name) values (''gallery'', ''zz-check/admin.webp'') returning 1) select count(*) from x', '1'],
+      ['4', 'admin', 'database stamps updated_at, client value ignored', 'with x as (update public.gallery set updated_at = ''2000-01-01'' returning updated_at) select (updated_at > ''2001-01-01'')::text from x', 'true'],
+      ['4', 'admin', 'write based on an old updated_at changes nothing', 'with x as (update public.gallery set layout = layout where updated_at = ''2000-01-01'' returning 1) select count(*) from x', '0'],
       ['4', 'admin', 'cannot grant admin (table closed to the app)', 'with x as (insert into public.admins (user_id) values (gen_random_uuid()) returning 1) select count(*) from x', 'error'],
       -- 5. redeem_invite
       ['5', 'newcomer', 'unknown token',        format('select public.redeem_invite(%L)', c_tok_unknown), 'false'],

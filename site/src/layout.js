@@ -457,6 +457,26 @@ export function roomIdAt(rooms, x, z) {
   return best ? /** @type {Room} */ (best).id : null;
 }
 
+/**
+ * Ids of the rooms whose rectangle is within a distance of a point (0 when the point is inside).
+ * Used to load sculptures and full-size images only for rooms the visitor is in or close to.
+ *
+ * @param {Room[]} rooms Rooms.
+ * @param {number} x Point, meters.
+ * @param {number} z Point, meters.
+ * @param {number} radiusM Largest distance from the point to the room's rectangle, meters.
+ * @returns {Set<string>} Room ids.
+ */
+export function roomIdsWithin(rooms, x, z, radiusM) {
+  const ids = new Set();
+  for (const room of rooms) {
+    const dx = Math.max(room.x - x, 0, x - room.x - room.w);
+    const dz = Math.max(room.z - z, 0, z - room.z - room.d);
+    if (dx * dx + dz * dz <= radiusM * radiusM) ids.add(room.id);
+  }
+  return ids;
+}
+
 /** Hebrew messages shown for a rejected layout import. */
 export const IMPORT_ERRORS = {
   noRooms: 'אין חדרים במבנה',
