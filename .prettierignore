@@ -1,0 +1,8 @@
+node_modules/
+tests/out/
+package-lock.json
+# Prose and SQL are formatted by hand.
+*.md
+supabase/
+# Added by hand for Google sign-in; keep exactly as written.
+site/privacy.html
