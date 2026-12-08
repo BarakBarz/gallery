@@ -96,7 +96,7 @@ begin
       ['2', 'stranger', 'read works',           'select count(*) from public.works', '0'],
       ['2', 'stranger', 'read viewers',         'select count(*) from public.viewers', '0'],
       ['2', 'stranger', 'read invites',         'select count(*) from public.invites', '0'],
-      ['2', 'stranger', 'read admins',          'select count(*) from public.admins', '0'],
+      ['2', 'stranger', 'read admins',          'select count(*) from public.admins', 'error|0'],
       ['2', 'stranger', 'read storage files',   'select count(*) from storage.objects where bucket_id = ''gallery''', '0'],
       ['2', 'stranger', 'insert works',         'with x as (insert into public.works (id, kind, path) values (''zz-x'', ''image'', ''x'') returning 1) select count(*) from x', 'error'],
       ['2', 'stranger', 'update gallery',       'with x as (update public.gallery set updated_at = now() returning 1) select count(*) from x', 'error|0'],

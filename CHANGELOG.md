@@ -16,6 +16,7 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 - Deploys now run lint, format check, type check, unit tests and the smoke test first; any failure stops the deploy.
 
 ### Fixed
+- Signed-in users could not reach the gallery tables at all in the real project, because newer Supabase projects grant no table rights by default. `supabase/migrations/0002_api_grants.sql` grants them to signed-in users; the access rules (RLS) still decide every row. Found by the security checks on the real project. The local test stand-in now behaves the same way, so CI would catch it.
 - Work names containing quote marks or `<` `>` are shown as typed in the works list and the room name field (they used to be stripped).
 - Importing a layout rejects door sides other than T, B, L and R.
 
