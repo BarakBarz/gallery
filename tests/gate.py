@@ -1,4 +1,8 @@
-"""Headless test of the access gate (sign-in screens and role routing), against a fake Supabase.
+"""Headless test of the access gate (sign-in screens, role routing, invite links), against a fake Supabase.
+
+Invite checks (SPEC.md section 9, checks 5 and 6 from the browser side): the token leaves the address
+bar at once, survives the Google round trip in sessionStorage, is sent only in a request body (never
+in a URL), is redeemed once, and each refusal shows its own Hebrew message.
 
 No real project or account is touched: config.js is replaced with a made-up project URL, and every
 request to it is answered here (auth endpoints and the my_role RPC). The Supabase library itself is
@@ -9,7 +13,7 @@ Run:          python3 tests/gate.py http://localhost:8080/   (site served as in 
 Optional env: CHROME=/path/to/chrome
 Screenshots land in tests/out/gate_*.png. Exits non-zero on any failed check or console error.
 """
-import asyncio, json, os, sys, time, base64
+import asyncio, json, os, sys, time, base64, secrets
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 from playwright.async_api import async_playwright
@@ -25,6 +29,7 @@ PHONE = {"width": 390, "height": 844}
 # Console messages that are expected in these scenarios (the fake server answers some requests
 # with errors on purpose, and the app logs why it shows an error screen).
 EXPECTED_CONSOLE = ("Failed to load resource", "my_role failed", "Code not accepted")
+INVITE = secrets.token_urlsafe(32)  # same shape as the app's tokens: 43 base64url characters
 fails = []
 
 
@@ -62,11 +67,15 @@ class FakeServer:
         self.role = "none"
         self.code_ok = True
         self.calls = []
+        self.bodies = []             # request bodies, to find where the token travelled
+        self.redeem_answer = "ok"    # what redeem_invite_status answers; None means HTTP 500
+        self.redeemed = []           # tokens received by redeem_invite_status
 
     async def handle(self, route):
         req = route.request
         url = urlparse(req.url)
         self.calls.append((req.method, url.path, url.query))
+        self.bodies.append(req.post_data or "")
         ok = lambda body, status=200: route.fulfill(status=status, content_type="application/json", body=json.dumps(body),
                                                     headers={"access-control-allow-origin": "*"})
         if req.method == "OPTIONS":
@@ -86,6 +95,13 @@ class FakeServer:
             return await ok(session_body(EMAIL)["user"])
         if url.path == "/auth/v1/authorize":
             return await route.fulfill(status=200, content_type="text/html", body="<p>google</p>")
+        if url.path == "/rest/v1/rpc/redeem_invite_status":
+            if self.redeem_answer is None:
+                return await ok({"message": "boom"}, 500)
+            self.redeemed.append(json.loads(req.post_data or "{}").get("p_token"))
+            if self.redeem_answer == "ok":
+                self.role = "viewer"
+            return await ok(self.redeem_answer)
         if url.path == "/rest/v1/rpc/my_role":
             if self.role is None:
                 return await ok({"message": "boom"}, 500)
@@ -100,8 +116,15 @@ async def main():
             kw["executable_path"] = os.environ["CHROME"]
         browser = await p.chromium.launch(**kw)
 
+        contexts = []
+
         async def new_page(server, viewport=PHONE):
+            # One scenario at a time: earlier pages may be rendering the 3D gallery in software,
+            # which would slow every later step on a CI machine.
+            while contexts:
+                await contexts.pop().close()
             ctx = await browser.new_context(viewport=viewport)
+            contexts.append(ctx)
             page = await ctx.new_page()
             errs = []
             page.on("console", lambda m: errs.append(m.text) if m.type == "error" and not m.text.startswith(EXPECTED_CONSOLE) else None)
@@ -181,16 +204,78 @@ async def main():
         check("wrong code: message shown, still on code screen", await page.is_visible("#gate-code"))
         check("no console errors (wrong code)", not errs, errs)
 
-        # 4. Approved viewer: placeholder screen until Phase 4.
+        # 4. Approved viewer: the gallery starts in viewer mode (tests/viewer.py checks the mode itself).
         server = FakeServer()
         server.role = "viewer"
         page, errs = await new_page(server)
         await page.goto(TARGET)
         await page.wait_for_selector("#gate-email")
         await sign_in_with_code(page)
-        await page.wait_for_function("()=>document.getElementById('gate').innerText.includes('הגישה שלך אושרה')")
-        check("viewer: approved screen, gallery not started", not await app_booted(page))
+        await page.wait_for_function("()=>typeof window.S==='object'", timeout=15000)
+        check("viewer: gate hidden, gallery started", not await gate_visible(page))
+        check("viewer: viewer mode on", await page.evaluate("()=>document.body.classList.contains('viewer')"))
         check("no console errors (viewer)", not errs, errs)
+
+        # 4b. Invite link, email code: token off the address bar at once, redeemed once, viewer enters.
+        server = FakeServer()
+        page, errs = await new_page(server)
+        await page.goto(TARGET + "#invite=" + INVITE)
+        await page.wait_for_selector("#gate-email")
+        check("invite: token removed from the address bar", INVITE not in page.url and "#" not in page.url, page.url)
+        check("invite: kept in sessionStorage", await page.evaluate("()=>sessionStorage.getItem('gallery-invite')") == INVITE)
+        check("invite: sign-in screen mentions the invite", "קיבלתם הזמנה" in await gate_text(page))
+        await page.screenshot(path=str(OUT / "gate_invite_signin_phone.png"))
+        await sign_in_with_code(page)
+        await page.wait_for_function("()=>typeof window.S==='object'", timeout=15000)
+        check("invite: redeemed once with the token", server.redeemed == [INVITE], server.redeemed)
+        check("invite: viewer mode started", await page.evaluate("()=>document.body.classList.contains('viewer')"))
+        check("invite: token forgotten after use", await page.evaluate("()=>sessionStorage.getItem('gallery-invite')") is None)
+        check("invite: token never in a request URL (check 6)", not any(INVITE in c[1] + "?" + c[2] for c in server.calls))
+        check("invite: token sent only to redeem, in the body",
+              [c[1] for c, b in zip(server.calls, server.bodies) if INVITE in b] == ["/rest/v1/rpc/redeem_invite_status"])
+        check("no console errors (invite)", not errs, errs)
+
+        # 4c. Each refusal shows its own message and spends nothing; the token is forgotten.
+        for answer, text in (("expired", "פג תוקף"), ("full", "מספר הפעמים המרבי"), ("revoked", "בוטל"), ("invalid", "לא תקין")):
+            server = FakeServer()
+            server.redeem_answer = answer
+            page, errs = await new_page(server)
+            await page.goto(TARGET + "#invite=" + INVITE)
+            await page.wait_for_selector("#gate-email")
+            await sign_in_with_code(page)
+            await page.wait_for_function(f"()=>document.getElementById('gate').innerText.includes('{text}')")
+            check(f"invite {answer}: message shown, gallery not started", not await app_booted(page))
+            check(f"invite {answer}: token forgotten", await page.evaluate("()=>sessionStorage.getItem('gallery-invite')") is None)
+            if answer == "expired":
+                await page.screenshot(path=str(OUT / "gate_invite_expired_phone.png"))
+            check(f"no console errors (invite {answer})", not errs, errs)
+
+        # 4d. Redeem fails for lack of connection: the token is kept and "try again" redeems it.
+        server = FakeServer()
+        server.redeem_answer = None
+        page, errs = await new_page(server)
+        await page.goto(TARGET + "#invite=" + INVITE)
+        await page.wait_for_selector("#gate-email")
+        await sign_in_with_code(page)
+        await page.wait_for_function("()=>document.getElementById('gate').innerText.includes('אין חיבור')")
+        check("invite offline: token kept for retry", await page.evaluate("()=>sessionStorage.getItem('gallery-invite')") == INVITE)
+        server.redeem_answer = "ok"
+        await page.click("#gate button")
+        await page.wait_for_function("()=>typeof window.S==='object'", timeout=15000)
+        check("invite offline: retry redeems and enters", server.redeemed == [INVITE], server.redeemed)
+        check("no console errors (invite retry)", not errs, errs)
+
+        # 4e. An admin who opens an invite link does not spend a use.
+        server = FakeServer()
+        server.role = "admin"
+        page, errs = await new_page(server)
+        await page.goto(TARGET + "#invite=" + INVITE)
+        await page.wait_for_selector("#gate-email")
+        await sign_in_with_code(page)
+        await page.wait_for_function("()=>typeof window.S==='object'", timeout=15000)
+        check("invite + admin: not redeemed, token forgotten",
+              server.redeemed == [] and await page.evaluate("()=>sessionStorage.getItem('gallery-invite')") is None)
+        check("no console errors (invite admin)", not errs, errs)
 
         # 5. Server error on my_role: error screen with retry that recovers.
         server = FakeServer()
@@ -207,11 +292,12 @@ async def main():
         check("role error: retry recovers", True)
         check("no console errors (role error)", not errs, errs)
 
-        # 6. Google: PKCE redirect, and the return with ?code= is exchanged and cleaned from the address.
+        # 6. Google with an invite: PKCE redirect, the token stays out of every URL and survives the
+        #    round trip; the return with ?code= is exchanged, cleaned from the address, and redeemed.
         server = FakeServer()
-        server.role = "admin"
+        server.role = "none"
         page, errs = await new_page(server, {"width": 900, "height": 640})
-        await page.goto(TARGET)
+        await page.goto(TARGET + "#invite=" + INVITE)
         await page.wait_for_selector("#gate-google")
         await page.screenshot(path=str(OUT / "gate_signin_desktop.png"))
         await page.click("#gate-google")
@@ -219,14 +305,27 @@ async def main():
         q = parse_qs(urlparse(page.url).query)
         check("google: provider and PKCE challenge sent", q.get("provider") == ["google"] and "code_challenge" in q, q.keys())
         check("google: comes back to the gallery page", q.get("redirect_to", [""])[0].startswith(TARGET.rstrip("/")), q.get("redirect_to"))
-        await page.goto(TARGET + "?code=fake-code#invite=keep-me")
+        check("google: token not in the address sent to Google (check 6)", INVITE not in page.url, page.url)
+        # Google sends the browser back to redirect_to: the page address with ?code=, no fragment.
+        await page.goto(TARGET + "?code=fake-code")
         await page.wait_for_function("()=>typeof window.S==='object'", timeout=15000)
         token_calls = [c for c in server.calls if c[1] == "/auth/v1/token"]
         check("google return: code exchanged with PKCE", token_calls and "grant_type=pkce" in token_calls[0][2], token_calls)
-        check("google return: code removed from address, fragment kept", "code=" not in page.url and page.url.endswith("#invite=keep-me"), page.url)
+        check("google return: code removed from address", "code=" not in page.url, page.url)
+        check("google return: invite redeemed after the round trip", server.redeemed == [INVITE], server.redeemed)
+        check("google: token never in a request URL (check 6)", not any(INVITE in c[1] + "?" + c[2] for c in server.calls))
+        check("no console errors (google invite)", not errs, errs)
 
         # 7. Admin: gallery starts, account row in settings, sign-out goes back to the gate.
+        server = FakeServer()
+        server.role = "admin"
+        page, errs = await new_page(server, {"width": 900, "height": 640})
+        await page.goto(TARGET)
+        await page.wait_for_selector("#gate-email")
+        await sign_in_with_code(page)
+        await page.wait_for_function("()=>typeof window.S==='object'", timeout=15000)
         check("admin: gate hidden, gallery started", not await gate_visible(page) and await app_booted(page))
+        check("admin: not in viewer mode", not await page.evaluate("()=>document.body.classList.contains('viewer')"))
         await page.wait_for_timeout(800)
         await page.screenshot(path=str(OUT / "gate_admin_3d.png"))
         account = await page.evaluate("()=>document.getElementById('account').innerText")

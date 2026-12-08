@@ -1,7 +1,7 @@
 -- Security checks 1 to 5 of SPEC.md section 9, run inside the database.
 --
 -- How to run: Supabase dashboard, SQL Editor, New query, paste this whole file, Run.
--- Run it AFTER every migration (0001, 0002, 0003...) and AFTER the admin bootstrap (otherwise the admin rows say SKIP).
+-- Run it AFTER every migration (0001, 0002, 0003, 0004...) and AFTER the admin bootstrap (otherwise the admin rows say SKIP).
 -- The result is one table, one row per check, with PASS or FAIL. Nothing is left behind: all
 -- test rows are created inside a block that is rolled back at the end.
 --
@@ -89,6 +89,7 @@ begin
       ['1', 'anon', 'read storage files',  'select count(*) from storage.objects where bucket_id = ''gallery''', 'error|0'],
       ['1', 'anon', 'call my_role',        'select public.my_role()', 'error'],
       ['1', 'anon', 'call redeem_invite',  format('select public.redeem_invite(%L)', c_tok_valid), 'error'],
+      ['1', 'anon', 'call redeem_invite_status', format('select public.redeem_invite_status(%L)', c_tok_valid), 'error'],
       ['1', 'anon', 'write gallery',       'with x as (update public.gallery set updated_at = now() returning 1) select count(*) from x', 'error|0'],
       -- 2. Signed in, not approved
       ['2', 'stranger', 'my_role is none',      'select public.my_role()', 'none'],
@@ -123,6 +124,8 @@ begin
       ['3', 'viewer', 'upload a file',          'with x as (insert into storage.objects (bucket_id, name) values (''gallery'', ''zz-check/evil.webp'') returning 1) select count(*) from x', 'error'],
       ['3', 'viewer', 'change a file',          'with x as (update storage.objects set name = ''zz-check/moved'' where bucket_id = ''gallery'' returning 1) select count(*) from x', 'error|0'],
       ['3', 'viewer', 'delete a file',          'with x as (delete from storage.objects where bucket_id = ''gallery'' returning 1) select count(*) from x', 'error|0'],
+      ['3', 'viewer', 'remove another viewer',  format('with x as (update public.viewers set revoked = true where email = %L returning 1) select count(*) from x', c_revoked), 'error|0'],
+      ['3', 'viewer', 'revoke an invite',       'with x as (update public.invites set revoked = true returning 1) select count(*) from x', 'error|0'],
       ['3', 'viewer', 'make self admin',        'with x as (insert into public.admins (user_id) select (auth.jwt() ->> ''sub'')::uuid returning 1) select count(*) from x', 'error'],
       ['3', 'viewer-upper', 'upper-case email in token still matches', 'select public.my_role()', 'viewer'],
       -- 4. Admin
@@ -134,6 +137,8 @@ begin
       ['4', 'admin', 'update gallery',          'with x as (update public.gallery set updated_at = now() returning 1) select count(*) from x', '1'],
       ['4', 'admin', 'insert works',            'with x as (insert into public.works (id, kind, path) values (''zz-check-2'', ''model'', ''x'') returning 1) select count(*) from x', '1'],
       ['4', 'admin', 'create an invite',        'with x as (insert into public.invites (token_hash, expires_at) values (''zz-check-hash'', now() + interval ''1 day'') returning 1) select count(*) from x', '1'],
+      ['4', 'admin', 'new invite lives 24 hours by the database clock', 'with x as (insert into public.invites (token_hash) values (''zz-check-default'') returning expires_at) select (expires_at between now() + interval ''23 hours 59 minutes'' and now() + interval ''24 hours 1 minute'')::text from x', 'true'],
+      ['4', 'admin', 'revoke an invite',        format('with x as (update public.invites set revoked = true where token_hash = %L returning 1) select count(*) from x', 'zz-check-hash'), '1'],
       ['4', 'admin', 'remove a viewer',         format('with x as (update public.viewers set revoked = true where email = %L returning 1) select count(*) from x', c_viewer), '1'],
       ['4', 'admin', 'read storage files',      'select count(*) from storage.objects where bucket_id = ''gallery''', '>=1'],
       ['4', 'admin', 'upload a file',           'with x as (insert into storage.objects (bucket_id, name) values (''gallery'', ''zz-check/admin.webp'') returning 1) select count(*) from x', '1'],
@@ -146,14 +151,23 @@ begin
       ['5', 'newcomer', 'expired token',        format('select public.redeem_invite(%L)', c_tok_expired), 'false'],
       ['5', 'newcomer', 'revoked token',        format('select public.redeem_invite(%L)', c_tok_revoked), 'false'],
       ['5', 'newcomer', 'full token',           format('select public.redeem_invite(%L)', c_tok_full), 'false'],
+      ['5', 'newcomer', 'reason: unknown token',  format('select public.redeem_invite_status(%L)', c_tok_unknown), 'invalid'],
+      ['5', 'newcomer', 'reason: short token',    'select public.redeem_invite_status(''abc'')', 'invalid'],
+      ['5', 'newcomer', 'reason: expired token',  format('select public.redeem_invite_status(%L)', c_tok_expired), 'expired'],
+      ['5', 'newcomer', 'reason: revoked token',  format('select public.redeem_invite_status(%L)', c_tok_revoked), 'revoked'],
+      ['5', 'newcomer', 'reason: full token',     format('select public.redeem_invite_status(%L)', c_tok_full), 'full'],
       ['5', 'newcomer', 'still no access after failures', 'select public.my_role()', 'none'],
       ['5', 'newcomer', 'valid token',          format('select public.redeem_invite(%L)', c_tok_valid), 'true'],
       ['5', 'newcomer', 'now a viewer',         'select public.my_role()', 'viewer'],
       ['5', 'newcomer', 'same person again',    format('select public.redeem_invite(%L)', c_tok_valid), 'true'],
+      ['5', 'newcomer', 'now approved, full token: ok, nothing consumed', format('select public.redeem_invite_status(%L)', c_tok_full), 'ok'],
       ['5', 'owner-db', 'one use consumed, not two', format('select uses from public.invites where token_hash = %L', h_valid), '1'],
       ['5', 'owner-db', 'failed tries changed nothing', format('select sum(uses) from public.invites where token_hash in (%L, %L, %L)', h_expired, h_revoked, h_full), '1'],
+      ['5', 'revoked',  'removed viewer + expired token stays removed', format('select public.redeem_invite_status(%L)', c_tok_expired), 'expired'],
       ['5', 'revoked',  'removed viewer + new valid token', format('select public.redeem_invite(%L)', c_tok_restore), 'true'],
-      ['5', 'revoked',  'removed viewer is restored', 'select public.my_role()', 'viewer']
+      ['5', 'revoked',  'removed viewer is restored', 'select public.my_role()', 'viewer'],
+      ['5', 'owner-db', 'full token still at its limit', format('select uses from public.invites where token_hash = %L', h_full), '1'],
+      ['5', 'no-email', 'signed in without an email', format('select public.redeem_invite_status(%L)', c_tok_valid), 'no_email']
     ];
 
     for i in 1 .. array_length(v_cases, 1) loop
@@ -169,6 +183,7 @@ begin
         when 'revoked'      then v_claims := json_build_object('sub', gen_random_uuid(), 'email', c_revoked, 'role', 'authenticated')::text;
         when 'newcomer'     then v_claims := json_build_object('sub', gen_random_uuid(), 'email', c_newcomer, 'role', 'authenticated')::text;
         when 'admin'        then v_claims := json_build_object('sub', v_admin_id, 'email', v_admin_email, 'role', 'authenticated')::text;
+        when 'no-email'     then v_claims := json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text;
         when 'owner-db'     then v_role := null; -- read the true state, as the database owner
       end case;
 

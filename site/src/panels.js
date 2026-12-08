@@ -48,22 +48,24 @@ export function showPanel(content) {
 }
 
 /**
- * Close the menu panel and the settings panel.
+ * Close the menu panel, the settings panel and the Share panel.
  *
  * @returns {void}
  */
 export function closePanels() {
   byId('mp').classList.remove('on');
   byId('sp').classList.remove('on');
+  byId('share').classList.remove('on');
 }
 
 /**
- * Open the settings panel with a fresh works list.
+ * Open the settings panel with a fresh works list. A viewer sees only quality and sign-out (the
+ * rest is hidden by the `viewer` class on the body, and the works list is not even built).
  *
  * @returns {void}
  */
 export function openSettings() {
-  renderWorksList();
+  if (!session.readOnly) renderWorksList();
   renderCloudSection();
   /** @type {HTMLSelectElement} */ (byId('qs')).value = String(state.q);
   byId('mp').classList.remove('on');

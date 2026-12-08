@@ -2,13 +2,15 @@
 /**
  * @file The cloud version for the admin (Phase 3): start from the cloud (or this device's copy),
  * save changes back after 1.5 s, show a saved/saving/error mark, upload, rename and delete works,
- * the download budget, and the one-time "upload what this device holds" migration.
+ * the download budget, and the one-time "upload what this device holds" migration. For a viewer
+ * (Phase 4) only the read side: show the cloud's gallery (or this device's copy offline), never write.
  *
  * Owns: the save queue and the version (`updated_at`) the next save builds on, the `#sync`
  * mark, the cloud part of the settings panel (`#cloud`), the offline copy's content.
  * Must not: decide access (RLS does), or write the local-only database `gal` (read it only).
  * Depends on: cloud-rules.js, media.js, storage/cloud-data.js, storage/file-cache.js,
- * storage/local.js, state.js, app.js, artworks.js, world.js, panels.js, dom.js, util.js.
+ * storage/local.js, storage/cloud-auth.js, state.js, app.js, artworks.js, world.js, panels.js,
+ * share.js, dom.js, util.js.
  * UI modules import this one and it imports them back; every call happens at runtime (ADR-011).
  */
 
@@ -31,6 +33,7 @@ import {
 import { byId, el } from './dom.js';
 import { contentHash, prepareImage } from './media.js';
 import { renderWorksList } from './panels.js';
+import { openShare } from './share.js';
 import { history, migrateSavedState, replaceState, session, state } from './state.js';
 import {
   deleteWorkRow,
@@ -43,6 +46,7 @@ import {
   uploadObject,
   upsertWorkRow,
 } from './storage/cloud-data.js';
+import { fetchRole } from './storage/cloud-auth.js';
 import { clearFileCache, downloadStats, rememberFile } from './storage/file-cache.js';
 import { clearOfflineCopy, loadOfflineCopy, loadState, saveOfflineCopy } from './storage/local.js';
 import { makeId } from './util.js';
@@ -53,6 +57,8 @@ import { applyQuality, buildWorld, fixPlayerPosition } from './world.js';
 
 /** Per-device graphics quality in cloud mode (SPEC.md section 4: not in the database). */
 const QUALITY_KEY = 'gallery-quality';
+/** A viewer's open tab reads the cloud again when shown after this long away, milliseconds. */
+const VIEWER_REFRESH_MS = 10 * 60 * 1000;
 /** MIME type of GLB files; in the bucket's allow-list. */
 const GLB_TYPE = 'model/gltf-binary';
 
@@ -242,16 +248,17 @@ async function loadFromCloud(offline) {
 }
 
 /**
- * Start the gallery from the cloud for a signed-in admin. Shows this device's copy at once if
- * there is one, then the cloud's.
+ * Start the gallery from the cloud for a signed-in admin or viewer. Shows this device's copy at
+ * once if there is one, then the cloud's.
  *
- * @param {{email: string}} account Signed-in admin.
+ * @param {{email: string, role: 'admin'|'viewer'}} account Signed-in user.
  * @returns {Promise<void>} Resolves when the cloud state is on screen (or the device copy, offline).
- * Side effects: sets `session.cloud`, adds a leave-page warning while a save is waiting.
+ * Side effects: sets `session.cloud`; for an admin, adds a leave-page warning while a save is waiting.
  */
 export async function startCloud(account) {
   session.cloud = true;
   email = account.email;
+  if (account.role === 'viewer') return startViewer();
   queue = createSaveQueue({ write: writeGallery, onStatus: showStatus });
   addEventListener('beforeunload', (event) => {
     const status = queue ? queue.status() : 'saved';
@@ -273,6 +280,79 @@ export async function startCloud(account) {
     showState({ w: offline.works, a: offline.data.a, p: offline.data.p, L: offline.data.L, q: storedQuality() });
   }
   await loadFromCloud(offline);
+}
+
+/**
+ * Viewer mode (SPEC.md section 6): show this device's copy at once, then the cloud's gallery, and
+ * read it again when the tab comes back after a while or the connection returns. Never writes to
+ * the cloud; `session.readOnly` makes `save()` a no-op.
+ *
+ * @returns {Promise<void>} Resolves when the first cloud read finished (or failed).
+ */
+async function startViewer() {
+  session.readOnly = true;
+  session.editEnabled = false;
+  const offline = await loadOfflineCopy(email);
+  if (offline) {
+    showState({ w: offline.works, a: offline.data.a, p: offline.data.p, L: offline.data.L, q: storedQuality() });
+  }
+  let lastRead = Date.now();
+  /**
+   * Read the cloud now and show it.
+   *
+   * @returns {Promise<void>} Resolves when done.
+   */
+  const refresh = async () => {
+    lastRead = Date.now();
+    await loadViewerGallery(!!offline);
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Date.now() - lastRead > VIEWER_REFRESH_MS) refresh();
+  });
+  addEventListener('online', () => refresh());
+  await refresh();
+}
+
+/**
+ * One read of the cloud for a viewer. An empty answer can mean the owner removed this viewer
+ * (RLS then returns no rows): the role is asked again, and without access the page reloads to the
+ * gate, after deleting this device's copies.
+ *
+ * @param {boolean} hasDeviceCopy Whether a device copy is already on screen (keeps it when offline).
+ * @returns {Promise<void>} Resolves when shown.
+ */
+async function loadViewerGallery(hasDeviceCopy) {
+  let gallery;
+  let works;
+  try {
+    const [row, rows] = await Promise.all([loadGalleryRow(), loadWorkRows()]);
+    gallery = row;
+    works = rows.map(workFromRow);
+    if (!gallery && !works.length && (await fetchRole()) !== 'viewer') {
+      await clearCloudCopies();
+      location.reload();
+      return;
+    }
+  } catch (err) {
+    console.warn('Cloud gallery not loaded; showing this device', err);
+    reachable = false;
+    const mark = byId('sync');
+    mark.textContent = hasDeviceCopy ? '⚠ אין חיבור. מוצג העותק שבמכשיר' : '⚠ אין חיבור לגלריה';
+    mark.dataset.status = 'error';
+    mark.hidden = false;
+    return;
+  }
+  reachable = true;
+  byId('sync').hidden = true;
+  showState(savedShapeFromRow(gallery, works, storedQuality()));
+  saveOfflineCopy({
+    email,
+    role: 'viewer',
+    baseUpdatedAt: (gallery && gallery.updated_at) || null,
+    dirty: false,
+    data: { L: state.L, a: state.a, p: state.p },
+    works: state.w,
+  });
 }
 
 /**
@@ -463,15 +543,15 @@ function logDownloadBudget() {
 }
 
 /**
- * Fill the cloud section of the settings panel: storage used, what a visit downloads, and the
- * migration button when this device holds a local gallery.
+ * Fill the cloud section of the settings panel (admin only): the Share button, storage used, what
+ * a visit downloads, and the migration button when this device holds a local gallery.
  *
  * @returns {void}
  * Side effects: replaces the children of `#cloud`.
  */
 export function renderCloudSection() {
   const section = byId('cloud');
-  if (!session.cloud) {
+  if (!session.cloud || session.readOnly) {
     section.replaceChildren();
     return;
   }
@@ -482,6 +562,7 @@ export function renderCloudSection() {
   migrateButton.hidden = true;
   migrateButton.addEventListener('click', () => migrateLocalToCloud());
   section.replaceChildren(
+    el('button', { id: 'share-open', text: '🔗 שיתוף וצופים', on: { click: () => openShare() } }),
     el('p', { className: 'm' }, [
       `בענן: ${state.w.length} יצירות, ${formatMegabytes(estimate.total)} מתוך ${STORAGE_LIMIT_BYTES / 1073741824} ג״ב בחינם.`,
     ]),

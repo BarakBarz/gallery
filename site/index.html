@@ -33,6 +33,10 @@
         user-select: none;
         -webkit-user-select: none;
       }
+      /* The hidden attribute must win over the display set on buttons and panels below. */
+      [hidden] {
+        display: none !important;
+      }
       canvas {
         display: block;
       }
@@ -392,6 +396,106 @@
       #cloud:empty {
         display: none;
       }
+      /* Viewer mode (Phase 4): everything that changes the gallery is hidden. The database refuses
+         every write anyway; this only keeps the screen simple. The plan button stays, as a map. */
+      body.viewer #u1,
+      body.viewer #r1,
+      body.viewer #menu-open,
+      body.viewer #u2,
+      body.viewer #r2,
+      body.viewer #sn,
+      body.viewer #templates-open,
+      body.viewer #export-open,
+      body.viewer #tb,
+      body.viewer #ph,
+      body.viewer #pp,
+      body.viewer #sp .edit-only {
+        display: none !important;
+      }
+      /* Share screen (share.js), admin only: taller than the other panels, it holds two lists. */
+      #share {
+        max-height: 85%;
+        z-index: 8;
+      }
+      #share h3 {
+        margin: 14px 0 4px;
+        font-size: 15px;
+      }
+      .share-form,
+      .share-fresh {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin: 8px 0;
+      }
+      .share-form label {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      #share-link {
+        width: 100%;
+        font-size: 13px;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+      .share-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 0;
+        border-bottom: 1px solid #fff2;
+      }
+      .share-row[data-state='expired'],
+      .share-row[data-state='full'],
+      .share-row[data-state='revoked'] {
+        opacity: 0.55;
+      }
+      .share-row bdi {
+        word-break: break-all;
+      }
+      /* A closer look at one work (work-view.js). */
+      #work-view {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        background: #000e;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: calc(env(safe-area-inset-top, 0px) + 52px) 12px calc(env(safe-area-inset-bottom, 0px) + 16px);
+      }
+      #work-view[hidden] {
+        display: none;
+      }
+      #work-view img {
+        max-width: 100%;
+        max-height: calc(100% - 70px);
+        object-fit: contain;
+        border-radius: 4px;
+        box-shadow: 0 4px 30px #000;
+      }
+      .wv-model {
+        font-size: 96px;
+      }
+      .wv-caption {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        text-align: center;
+      }
+      .wv-caption b {
+        font-size: 18px;
+      }
+      .wv-close {
+        position: absolute;
+        top: calc(env(safe-area-inset-top, 0px) + 8px);
+        left: 8px;
+      }
     </style>
   </head>
   <body>
@@ -418,13 +522,13 @@
     <div id="mp" class="panel"></div>
     <div id="sp" class="panel">
       <b>⚙️ הגדרות</b>
-      <p>
+      <p class="edit-only">
         <label class="b"
           >🖼 העלאת תמונות (2D)<input id="up-images" type="file" accept="image/*" multiple hidden
         /></label>
         <label class="b">🗿 מודל תלת מימד (GLB)<input id="up-model" type="file" accept=".glb" hidden /></label>
       </p>
-      <div class="row">
+      <div class="row edit-only">
         <label><input type="checkbox" id="ed" checked /> מצב עריכה (מסמרים ותלייה)</label>
       </div>
       <div class="row">
@@ -435,12 +539,16 @@
           <option value="2">גבוהה (צללים)</option>
         </select>
       </div>
-      <div id="wl"></div>
+      <div id="wl" class="edit-only"></div>
       <!-- Cloud mode only (cloud-sync.js): storage used, download budget, migration button. -->
       <div id="cloud"></div>
       <div id="account"></div>
       <p><button id="sp-close">סגור</button></p>
     </div>
+    <!-- Admin's Share screen: invite links and viewers (share.js). -->
+    <div id="share" class="panel"></div>
+    <!-- A closer look at one work (work-view.js). -->
+    <div id="work-view" hidden></div>
     <!-- Shown over everything until sign-in and role are settled (gate.js). Unused in local-only mode. -->
     <div id="gate" hidden></div>
     <!-- Saved / saving / error mark, cloud mode only. -->

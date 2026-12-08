@@ -142,7 +142,8 @@ import { DEFAULT_TEMPLATE_KEY, DEFAULT_WALL_COLOR, FLOOR_TYPES, TEMPLATES, roomI
  * @property {string|null} spawnRoomId Room to walk into when leaving the plan ("go here").
  * @property {string|null} selectedRoomId Room selected in the plan editor.
  * @property {boolean} planDirty The plan canvas needs redrawing.
- * @property {boolean} cloud True when the gallery lives in the cloud (admin signed in); false in local-only mode.
+ * @property {boolean} cloud True when the gallery lives in the cloud (admin or viewer signed in); false in local-only mode.
+ * @property {boolean} readOnly Viewer mode: nothing may change the gallery, and `save()` does nothing.
  */
 
 /** Saved gallery data. Filled by main.js at boot; never replaced, only changed in place. */
@@ -163,6 +164,7 @@ export const session = /** @type {Session} */ ({
   selectedRoomId: null,
   planDirty: true,
   cloud: false,
+  readOnly: false,
 });
 
 /** Undo and redo stacks, 10 steps each. */

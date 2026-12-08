@@ -6,7 +6,11 @@
  *
  * Owns: keys held, the look drag, the joystick vector, picking, the nail position, the view toggle.
  * Must not: change saved state directly (menus in art-menu.js do).
- * Depends on: global THREE, state.js, world.js, artworks.js (streaming), art-menu.js, room-panel.js, dom.js.
+ * Depends on: global THREE, state.js, world.js, artworks.js (streaming), art-menu.js, room-panel.js,
+ * work-view.js, dom.js.
+ *
+ * Viewer mode (`session.readOnly`): no nail and no menus; tapping or long-pressing a work opens it
+ * larger (work-view.js). The same tap opens it for the admin when editing is off.
  */
 
 import { openMenu, placeCarriedPedestal } from './art-menu.js';
@@ -14,6 +18,7 @@ import { updateStreaming } from './artworks.js';
 import { IS_COARSE_POINTER, byId } from './dom.js';
 import { deleteSelectedRoom } from './room-panel.js';
 import { session } from './state.js';
+import { openWorkView } from './work-view.js';
 import {
   EYE_HEIGHT_M,
   avatar,
@@ -95,7 +100,8 @@ function showNail() {
 
 /**
  * Handle a tap or a menu request at a screen point. A carried pedestal is placed on floor taps.
- * In edit mode a tap sets the nail and opens the menu for art and pedestals.
+ * In edit mode a tap sets the nail and opens the menu for art and pedestals. With editing off a
+ * tap on a work opens it larger; a viewer gets only that, whatever the gesture.
  *
  * @param {number} sx Screen x, CSS pixels.
  * @param {number} sy Screen y, CSS pixels.
@@ -104,6 +110,15 @@ function showNail() {
  */
 function tapAt(sx, sy, wantsMenu) {
   const hit = pickAt(sx, sy);
+  const onWork = !!hit && (hit.kind === 'art' || hit.kind === 'ped');
+  if (session.readOnly) {
+    if (onWork) openWorkView(/** @type {'art'|'ped'} */ (hit.kind), String(hit.id));
+    return;
+  }
+  if (!wantsMenu && !session.editEnabled && onWork) {
+    openWorkView(/** @type {'art'|'ped'} */ (hit.kind), String(hit.id));
+    return;
+  }
   if (session.carriedPedestalId && session.editEnabled && hit && hit.kind === 'floor') {
     placeCarriedPedestal(hit.point.x, hit.point.z);
     return;
@@ -253,14 +268,22 @@ export function initControls(historyActions) {
   stick.addEventListener('pointercancel', releaseStick);
 
   byId('vb').addEventListener('click', toggleView);
-  byId('menu-open').addEventListener('click', openMenu);
+  byId('menu-open').addEventListener('click', () => {
+    if (!session.readOnly) openMenu();
+  });
   byId('u1').addEventListener('click', historyActions.undo);
   byId('r1').addEventListener('click', historyActions.redo);
 
   const help = byId('h');
-  help.textContent = IS_COARSE_POINTER
-    ? 'ג׳ויסטיק לתנועה · גרור להסתכלות · הקשה = מסמר · לחיצה ארוכה = תפריט'
-    : 'WASD לתנועה · גרור להסתכלות · קליק = מסמר · קליק ימני = תפריט';
+  if (session.readOnly) {
+    help.textContent = IS_COARSE_POINTER
+      ? 'ג׳ויסטיק לתנועה · גרור להסתכלות · הקשה על יצירה = הגדלה'
+      : 'WASD לתנועה · גרור להסתכלות · קליק על יצירה = הגדלה';
+  } else {
+    help.textContent = IS_COARSE_POINTER
+      ? 'ג׳ויסטיק לתנועה · גרור להסתכלות · הקשה = מסמר · לחיצה ארוכה = תפריט'
+      : 'WASD לתנועה · גרור להסתכלות · קליק = מסמר · קליק ימני = תפריט';
+  }
   setTimeout(() => {
     if (!session.carriedPedestalId) help.style.opacity = '0';
   }, 9000);

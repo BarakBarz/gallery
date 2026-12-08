@@ -8,6 +8,12 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 - Merging a pull request that already passed the checks publishes the site right away, without running the same checks again.
 
 ### Added
+- Invites and viewers (Phase 4). In the settings, "🔗 שיתוף וצופים" opens the Share screen: create an invite link with an optional name and a limit of people (1 to 100, 5 by default). The link works for 24 hours, is shown once with copy and share buttons, and only a fingerprint of it is stored. The screen lists every link (created, expires, how many used it, active, expired, full or cancelled) with a cancel button, and every viewer (since when, through which link) with a remove button. Removing takes effect at once; the person needs a new link to come back.
+- Opening an invite link: the code is removed from the address bar at once, kept through the sign-in (also through Google), and used once. A refused link says why: expired, full, cancelled or not valid. People who already have access spend nothing.
+- Viewer mode: approved viewers walk the gallery, look around, switch between first and third person, open the plan as a read-only map with the works' dots and pictures, and tap a work to see it large with its name and year. They see no editing controls; their settings hold only the graphics quality and sign-out. A viewer the owner removed is sent back to the sign-in screen on their next visit, and the copies on their device are deleted.
+- Tapping a work when "מצב עריכה" is off opens it large, for the owner too.
+- Database migration `supabase/migrations/0004_invites.sql`: the redemption now says why a link was refused, and the 24 hours are counted by the database clock. Fifteen new security checks (83 in all).
+- Browser tests of the Share screen, the invite flow and viewer mode on a phone-sized screen (`tests/viewer.py`, more cases in `tests/gate.py`), unit tests for the invite rules, and a check that no secret key is in any file (SPEC.md check 7).
 - Cloud storage (Phase 3). When the owner is signed in, the gallery is stored in Supabase: rooms, hung works and pedestals in one row, each work as a row plus files. Changes save by themselves 1.5 seconds after the last edit; a small mark at the bottom shows "שומר…", "✓ נשמר", or a warning. A failed save is kept and retried. If the gallery was saved from another device in between, the app asks which version to keep.
 - Uploads in the cloud version: images are resized in the browser to at most 1600 px and saved as WebP (about 300 KB) with a 400 px thumbnail; images over 25 MB are refused. GLB models are stored as they are; a warning above 8 MB, refused above 30 MB, and files that are not GLB are refused. Renaming and deleting works save to the cloud; deleting asks first.
 - Button "העלה את מה ששמור במכשיר לענן" in the settings: uploads the gallery saved in this browser, with progress. Can be pressed again after an interruption; it never deletes the local copy.
@@ -16,7 +22,7 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 - The settings show how much storage is used, how much a new visitor downloads, and how many such visits fit in the free monthly download allowance.
 - Database migration `supabase/migrations/0003_storage_sync.sql` (shape version column, a version stamp set by the database, thumbnail size). Two new security checks.
 - Browser test of the cloud version against a fake server (`tests/cloud.py`), and unit tests for the new rules.
-- Sign-in (Phase 2). When `site/config.js` has the Supabase settings, the gallery opens only after signing in with Google or with a one-time code sent by email. The owner (admin) gets the full gallery as before, with "signed in as" and a sign-out button in the settings panel. An account that was not approved sees "אין לך גישה. בקש קישור הזמנה.". An approved viewer sees a "coming soon" screen until viewer mode is added. Without settings, the app works locally exactly as before.
+- Sign-in (Phase 2). When `site/config.js` has the Supabase settings, the gallery opens only after signing in with Google or with a one-time code sent by email. The owner (admin) gets the full gallery as before, with "signed in as" and a sign-out button in the settings panel. An account that was not approved sees "אין לך גישה. בקש קישור הזמנה.". An approved viewer saw a "coming soon" screen until viewer mode was added in Phase 4. Without settings, the app works locally exactly as before.
 - Database schema, access rules and storage rules (`supabase/migrations/0001_init.sql`), now with a description on every table, function and rule.
 - Security checks for the database (`supabase/tests/security_checks.sql`, 67 checks), run in CI on every push and by the owner in the Supabase SQL editor.
 - Browser test of the sign-in screens against a fake server (`tests/gate.py`).
@@ -29,6 +35,7 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 - Deploys now run lint, format check, type check, unit tests and the smoke test first; any failure stops the deploy.
 
 ### Fixed
+- The "העלה את מה ששמור במכשיר לענן" button showed even when nothing was saved on the device; the style of buttons overrode their hidden state.
 - Signed-in users could not reach the gallery tables at all in the real project, because newer Supabase projects grant no table rights by default. `supabase/migrations/0002_api_grants.sql` grants them to signed-in users; the access rules (RLS) still decide every row. Found by the security checks on the real project. The local test stand-in now behaves the same way, so CI would catch it.
 - Work names containing quote marks or `<` `>` are shown as typed in the works list and the room name field (they used to be stripped).
 - Importing a layout rejects door sides other than T, B, L and R.

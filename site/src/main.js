@@ -7,7 +7,9 @@
  * Depends on: every other module (it is the only one that should).
  *
  * Boot: without a backend in site/config.js (local-only mode), start at once as before. With a
- * backend, the access gate (gate.js) runs first and the gallery starts only for an admin.
+ * backend, the access gate (gate.js) runs first and the gallery starts for an admin (full app) or
+ * an approved viewer (viewer mode: `session.readOnly`, the `viewer` class on the body hides every
+ * editing control, and the plan button opens a read-only map).
  * Either way the gallery starts with the default layout so something shows at once. Local-only
  * mode then loads the save from IndexedDB and rebuilds with it; cloud mode (cloud-sync.js) shows
  * this device's copy, then the cloud's gallery.
@@ -18,7 +20,7 @@ import { rebuildArtworks } from './artworks.js';
 import { initControls, updateGalleryFrame } from './controls.js';
 import { readBackendConfig } from './auth-rules.js';
 import { startCloud } from './cloud-sync.js';
-import { IS_COARSE_POINTER, onClick } from './dom.js';
+import { IS_COARSE_POINTER, byId, onClick } from './dom.js';
 import { runGate, showAccount } from './gate.js';
 import { showExport, showTemplates } from './layout-io.js';
 import { initSettingsPanel, openSettings } from './panels.js';
@@ -26,6 +28,7 @@ import { drawPlan, initPlan, openPlan, resizePlanCanvas } from './plan.js';
 import { createDefaultState, migrateSavedState, replaceState, session } from './state.js';
 import { loadState } from './storage/local.js';
 import { installTestHooks } from './test-hooks.js';
+import { initWorkView } from './work-view.js';
 import { applyQuality, buildWorld, camera, fixPlayerPosition, renderer, resizeRenderer, scene } from './world.js';
 
 /** Longest frame step used for movement, seconds. Stops a jump after the tab was in the background. */
@@ -64,15 +67,23 @@ function resizeAll() {
 /**
  * Start the app.
  *
- * @param {{email: string}|null} account Signed-in admin in cloud mode, or null for local-only mode.
+ * @param {{email: string, role: 'admin'|'viewer'}|null} account Signed-in user in cloud mode, or null for local-only mode.
  * @returns {void}
  */
 function boot(account) {
   replaceState(createDefaultState(IS_COARSE_POINTER));
+  if (account && account.role === 'viewer') {
+    // Before the controls are wired: they pick their help line and tap behavior from this.
+    session.readOnly = true;
+    session.editEnabled = false;
+    document.body.classList.add('viewer');
+    byId('plan-open').textContent = '🗺 מפה';
+  }
   const historyActions = { undo, redo };
   initControls(historyActions);
   initPlan(historyActions);
   initSettingsPanel();
+  initWorkView();
   onClick('settings-open', openSettings);
   onClick('plan-open', openPlan);
   onClick('templates-open', showTemplates);
