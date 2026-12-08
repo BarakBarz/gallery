@@ -1,6 +1,6 @@
 # Architecture
 
-Status: describes the code after Phase 1b (ES modules under `site/src/`). Update this file in the same commit as any change that affects it.
+Status: describes the code after Phase 2 (ES modules under `site/src/`, sign-in gate in front of the app when a backend is configured). Update this file in the same commit as any change that affects it.
 
 ## 1. Overview
 
@@ -9,7 +9,8 @@ Browser
  ├─ UI layer         DOM panels, top bars, plan-editor canvas (2D)
  ├─ World layer      Three.js scene: walls, floors, ceilings, art, pedestals, avatar, lights
  ├─ Logic layer      layout geometry, edits that move art with rooms, undo/redo (pure data in, data out)
- └─ Storage layer    today: IndexedDB "gal"   ·   Phase 3: Supabase (rows + private files)
+ ├─ Gate             sign-in and role screens, before the app starts (only with a backend)
+ └─ Storage layer    today: IndexedDB "gal" for the gallery, Supabase for sign-in and role   ·   Phase 3: Supabase rows + private files
 ```
 
 Rendering is imperative: after the state changes, the world is rebuilt (`buildWorld` in `world.js`, `rebuildArtworks` in `artworks.js`). There is no framework and no virtual DOM. UI panels are built with `document.createElement` and `textContent` (helper `el` in `dom.js`), never with HTML strings.
@@ -68,11 +69,14 @@ Artwork images use unlit materials with tone mapping off, so colors stay true.
 | Module | Kind | Owns |
 |---|---|---|
 | `util.js` | pure | `makeId`, `deepCopy`, `clamp` |
+| `auth-rules.js` | pure | `readBackendConfig`, email and code checks, `parseRole`, `authErrorMessage`, `urlWithoutAuthParams` |
 | `layout.js` | pure | templates, `computeGeometry`, `doorPosition`, `wallExtent`, `computeCollisionBoxes`, `isWalkable`, `roomIdAt`, `validateLayoutImport` |
 | `edit.js` | pure | `applyRoomEdit`, `mapAxis`, snapping, `draggedRect`, `scaledRect`, `rotatedRect`, `makeDoor` |
 | `history.js` | pure | undo/redo stacks and snapshots |
 | `state.js` | no DOM | typedefs for every data shape, the shared `state` (saved), `session` (runtime) and `history` objects, `createDefaultState`, `migrateSavedState` |
 | `storage/local.js` | browser | IndexedDB `gal` adapter: `loadState`, `saveState` |
+| `storage/cloud-auth.js` | browser | loads supabase-js (pinned, integrity-checked), the one Supabase client, sign-in calls, `fetchRole` |
+| `gate.js` | UI | the `#gate` overlay: sign-in (Google, email code), no-access, viewer and error screens; the account row in settings |
 | `dom.js` | browser | `byId`, `el` (safe element builder), `button`, `IS_COARSE_POINTER` |
 | `textures.js` | Three.js | procedural floor, shadow and glow textures |
 | `world.js` | Three.js | renderer, scene, camera, lights, building meshes, collision boxes, `canStand`, quality |
@@ -85,21 +89,23 @@ Artwork images use unlit materials with tone mapping off, so colors stay true.
 | `plan.js` | UI | plan canvas, view, gestures, door tool, `drawPlan` |
 | `controls.js` | UI | keyboard, look drag, joystick, picking, walking, camera |
 | `test-hooks.js` | test | legacy global names for `tests/smoke.py` (ADR-010) |
-| `main.js` | entry | boot order, toolbar wiring, resize, frame loop |
+| `main.js` | entry | local-only or gated start, boot order, toolbar wiring, resize, frame loop |
 | `globals.d.ts` | types | declares the `THREE` global for the type checker; never loaded by the browser |
 
 State lives in three shared objects from `state.js`. Modules change them in place and never replace them (`replaceState` swaps the contents of `state` when a save loads).
 
 ## 9. Dependency rules
 
-- Pure modules (`util`, `layout`, `edit`, `history`) import only other pure modules. No DOM, no `THREE`, no shared state. They are unit tested with `node --test` in `tests/unit/`. `state.js` imports only pure modules and has no DOM, so it is unit tested too.
+- Pure modules (`util`, `layout`, `edit`, `history`, `auth-rules`) import only other pure modules. No DOM, no `THREE`, no shared state. They are unit tested with `node --test` in `tests/unit/`. `state.js` imports only pure modules and has no DOM, so it is unit tested too.
 - `textures`, `world`, `artworks` import pure modules and `state`; they draw but build no UI.
 - UI modules (`app`, `panels`, `art-menu`, `room-panel`, `layout-io`, `plan`, `controls`) may import each other. These import cycles are deliberate and safe because every cross-module call happens at runtime, after all modules have loaded; no module calls another while it is being evaluated (ADR-011). Do not add top-level code that calls into another UI module.
 - Only `main.js` wires the toolbar buttons that open features, and starts the app.
+- `gate.js` never starts the app and never decides access: it shows the screen that matches what the database's `my_role()` answers and hands an admin back to `main.js`. Only `storage/cloud-auth.js` talks to Supabase.
 - Storage adapters share one interface. Local today: `loadState()`, `saveState(state)`. The cloud adapter (Phase 3) adds file calls (`saveWork`, `deleteWork`, `getFileUrl`).
 
 ## 10. Boot and frame loop
 
+0. `main.js` reads `window.GALLERY_CONFIG` (from `site/config.js`) with `readBackendConfig`. Empty: local-only mode, go to step 1 at once, exactly as before Phase 2. Filled: `runGate` shows `#gate`, loads supabase-js from jsDelivr, lets it exchange a `?code=` returned by Google (PKCE), removes sign-in leftovers from the address bar (the `#` fragment is kept for invite links), and asks `my_role()`. No session: sign-in screen. `none`: "אין לך גישה" screen. `viewer`: an approved-viewer screen (viewer mode arrives in Phase 4). `admin`: `#gate` hides and steps 1 to 3 run; the signed-in email and a sign-out button go into the settings panel. Signing out reloads the page back to the gate. A failed `my_role` call shows an error screen with a retry button, never the app.
 1. `main.js` fills `state` with the default template, wires input, installs test hooks, sizes the canvases, applies quality, builds the world, and starts `requestAnimationFrame`.
 2. `loadState()` reads IndexedDB. If a save exists, `migrateSavedState` upgrades it, `replaceState` swaps it in, and the world and artworks are rebuilt.
 3. Each frame: in plan mode, `drawPlan()` (which returns at once unless `session.planDirty`); in gallery mode, `updateGalleryFrame(dt)` then render. `dt` is capped at 0.05 s.

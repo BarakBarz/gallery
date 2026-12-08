@@ -284,6 +284,85 @@
         font-size: 13px;
         opacity: 0.85;
       }
+      /* Access gate (gate.js): covers the app until sign-in and role are settled. */
+      #gate {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        background: var(--bg);
+        overflow: auto;
+      }
+      #gate[hidden] {
+        display: none;
+      }
+      .gate-card {
+        width: 100%;
+        max-width: 360px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        text-align: center;
+      }
+      .gate-card h1 {
+        margin: 0 0 4px;
+        font-size: 26px;
+        color: #ffd9a0;
+      }
+      .gate-card p {
+        margin: 0;
+        line-height: 1.5;
+      }
+      .gate-form {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .gate-card input {
+        width: 100%;
+        padding: 10px;
+        text-align: center;
+      }
+      #gate-code {
+        letter-spacing: 6px;
+        font-size: 22px;
+      }
+      .gate-primary {
+        border-color: var(--ac);
+        color: #ffd9a0;
+      }
+      .gate-error {
+        color: #ff9b8a;
+      }
+      .gate-muted {
+        opacity: 0.7;
+        font-size: 14px;
+      }
+      .gate-link {
+        background: none;
+        border: none;
+        text-decoration: underline;
+      }
+      .gate-account,
+      #account {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+      }
+      #account {
+        justify-content: flex-start;
+        margin: 6px 0;
+      }
+      #account:empty {
+        display: none;
+      }
     </style>
   </head>
   <body>
@@ -328,8 +407,13 @@
         </select>
       </div>
       <div id="wl"></div>
+      <div id="account"></div>
       <p><button id="sp-close">סגור</button></p>
     </div>
+    <!-- Shown over everything until sign-in and role are settled (gate.js). Unused in local-only mode. -->
+    <div id="gate" hidden></div>
+    <!-- Public backend settings; empty values mean local-only mode. -->
+    <script src="config.js"></script>
     <!-- Three.js r128 stays a global script (docs/DECISIONS.md ADR-001). -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>

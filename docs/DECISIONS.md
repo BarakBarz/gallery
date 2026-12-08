@@ -62,3 +62,21 @@ Format: short ADRs (context, decision, consequences). Add a new one whenever a c
 - **Context:** ADR-001 chose JSDoc types over TypeScript. Types only help if they are checked.
 - **Decision:** `jsconfig.json` runs the TypeScript checker in `strict` mode over `site/src/` (`npm run typecheck`), with `THREE` declared as `any` in `globals.d.ts` (r128 has no matching type package). ESLint requires JSDoc with descriptions, parameter types and return types on every function declaration and every named function value; inline one-line callbacks are exempt as "trivially obvious" (CLAUDE.md). Lint, format check, type check, unit tests and the smoke test all run in CI before deploy.
 - **Consequences:** Mistakes such as a wrong field name or a possibly missing room are flagged before the browser runs. Three.js calls are not type checked.
+
+## ADR-013: supabase-js as a pinned, integrity-checked script, loaded only with a backend
+- **Status:** accepted (Phase 2)
+- **Context:** SPEC.md section 6 asks for supabase-js v2 from jsDelivr at an exact version. ADR-001 rules out a bundler. Local-only mode must keep working offline and unchanged (CLAUDE.md hard rule 5).
+- **Decision:** `storage/cloud-auth.js` adds the UMD build (`dist/umd/supabase.js`, version 2.120.0) as a classic script only when `site/config.js` has values, with a Subresource Integrity hash and `crossorigin="anonymous"`. The same version is a dev dependency, used for JSDoc types and served to the browser tests.
+- **Consequences:** If the CDN ever serves different bytes, the browser refuses them and the gate shows its connection error instead of running unknown code. Upgrading means changing the version in two places (`cloud-auth.js`, `package.json`) and recomputing the hash; the gate test fails if they disagree.
+
+## ADR-014: Security checks run inside the database, by impersonating API roles
+- **Status:** accepted (Phase 2)
+- **Context:** SPEC.md section 9 asks for checks with a signed-out client, an unapproved account, an approved viewer and the admin. Real test accounts need real inboxes or Google accounts, and their tokens would have to be handled outside the app. RLS is what actually protects the data, and it can be exercised directly.
+- **Decision:** `supabase/tests/security_checks.sql` switches to the `anon` or `authenticated` role and sets `request.jwt.claims` exactly as the API does, for made-up identities, runs each check, and rolls every test row back. The owner runs it in the SQL editor; CI runs it on a throwaway Postgres with a small stand-in for Supabase's `auth` and `storage` schemas (`supabase_stub.sql`). The browser side (sign-in screens, role routing, PKCE return, address-bar cleanup) is tested against a fake server in `tests/gate.py`.
+- **Consequences:** Every policy is tested on every push without touching the real project, and the owner can rerun the same file after any database change. The stub is only as faithful as its few definitions (copied from Supabase); the run in the real project is the one that counts. HTTP-level behavior of the real Supabase API (signed URLs, rate limits) is not covered here and is checked by hand in later phases.
+
+## ADR-015: Phase 2 gate: admins keep the local gallery, viewers wait for Phase 4
+- **Status:** accepted (Phase 2)
+- **Context:** Phase 2 adds sign-in and role detection; cloud storage is Phase 3 and viewer mode is Phase 4. Something must show for each role in between.
+- **Decision:** An admin gets the full app exactly as before, still saving to this browser's IndexedDB. An approved viewer sees "approved, the gallery opens here soon". Everyone else sees the no-access message. The app starts only for an admin, so non-admins never see the editor.
+- **Consequences:** After Phase 2 is deployed, the live site needs sign-in, and the owner sees their own device's gallery only after the admin bootstrap SQL has run. The migration must be applied before Phase 2 reaches `main` (otherwise everyone gets the connection error), and the bootstrap right after the owner's first sign-in; in between, the owner sees the no-access screen. Data in the browser is untouched throughout.

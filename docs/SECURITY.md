@@ -15,10 +15,18 @@ Content: a child's artworks. Treat it as private family material.
 2. **Private storage.** The bucket is private. Files are fetched through signed URLs with a short life (10 to 60 minutes). Upload, update and delete are admin only.
 3. **Identity.** Only providers that verify the email: Google and the email one-time code. Password and anonymous sign-in are off. Viewers are matched on the verified lower-case email in the JWT.
 4. **Invites.** 256-bit random token, only its SHA-256 hash is stored, 24-hour lifetime, limited uses, revocable. The link carries the token in the URL fragment so servers never see it, and the app removes it from the address bar after reading it. Redemption is a single database function, so there is no separate server to attack.
-5. **Admin is granted only by SQL** in the Supabase console. Nothing in the app can create an admin.
-6. **Least privilege functions.** Security-definer functions fix `search_path` to empty and use schema-qualified names. Anonymous callers have no execute rights.
-7. **Content handling.** Anything from the database or a file name is inserted into the page as text, never as HTML. This includes work names, years and labels.
-8. **Upload limits.** File size and MIME allow-list on the bucket; client-side checks before upload.
+5. **Sign-in screens are not the control.** With a backend configured, `gate.js` shows the app only when `my_role()` answers `admin`, and otherwise a sign-in, no-access or waiting screen. That only chooses what to show; a user who bypasses it in the browser still gets nothing from the database. Google returns through the PKCE flow (a one-time `?code=` exchanged by the library), and the app removes it from the address bar right away. Email sign-in uses a typed one-time code, not a link. The Supabase library is pinned and integrity-checked (ADR-013).
+6. **Admin is granted only by SQL** in the Supabase console. Nothing in the app can create an admin.
+7. **Least privilege functions.** Security-definer functions fix `search_path` to empty and use schema-qualified names. Anonymous callers have no execute rights.
+8. **Content handling.** Anything from the database or a file name is inserted into the page as text, never as HTML. This includes work names, years and labels.
+9. **Upload limits.** File size and MIME allow-list on the bucket; client-side checks before upload.
+
+## Supabase settings that are part of security
+Not in the repo, so check them by hand in the dashboard:
+- Authentication, Sign In / Providers: only Google and Email are on. Anonymous sign-ins off. Phone off.
+- Email: the "Confirm signup" and "Magic Link" templates both contain `{{ .Token }}` (the code) and no link, so people sign in by typing a code (first-time addresses get "Confirm signup").
+- URL Configuration: Site URL and Redirect URLs list only the Pages URL (plus `http://localhost:8080/` for testing, if wanted).
+- Google OAuth consent screen: "In production".
 
 ## Known limits (be honest with the owner)
 - An approved viewer keeps access until removed, and can be removed at any time. Already issued signed URLs work until they expire.
@@ -29,7 +37,7 @@ Content: a child's artworks. Treat it as private family material.
 ## Checklist before each release
 - [ ] No keys or tokens in the diff (search for `service_role`, `sb_secret`, `eyJ`).
 - [ ] New tables have RLS enabled and policies tested with an unapproved account.
-- [ ] Acceptance checks 1 to 7 in SPEC.md section 9 still pass.
+- [ ] Acceptance checks 1 to 7 in SPEC.md section 9 still pass. Checks 1 to 5 in the database: run `supabase/tests/security_checks.sql` in the SQL editor after every database change; every row must say PASS (CI runs the same file on a local stand-in on every push).
 - [ ] Dependencies pinned to exact versions; CDN scripts only from trusted hosts.
 
 ## Reporting a problem

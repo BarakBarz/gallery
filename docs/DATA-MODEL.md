@@ -75,6 +75,14 @@ The short field names (`w`, `a`, `p`, `L`, `k`, `n`...) are what existing users 
 
 `session` in `state.js` (typedef `Session`): view mode, edit toggle, first or third person, player position and look angles, chosen hang size, the nail (`cursor`), a lifted pedestal, the selected room, and dirty flags. `history` holds the undo and redo stacks. Neither is stored anywhere.
 
+## Sign-in session (browser)
+
+With a backend configured, supabase-js keeps the signed-in session in `localStorage` under `sb-<project-ref>-auth-token` (access token, refresh token, user). The app does not read or write it directly; signing out removes it. During Google sign-in the library also keeps a one-time PKCE verifier there until the return. Nothing about the gallery itself is stored there.
+
+## Database (Supabase)
+
+Tables, functions and policies are in `supabase/migrations/0001_init.sql`, with a `comment on` for each one. Roles come from `public.admins` (by `auth.users` id) and `public.viewers` (by lower-case verified email); `my_role()` returns `admin`, `viewer` or `none`. In Phase 2 the app only calls `my_role()`; the `gallery` and `works` tables are written from Phase 3.
+
 ## Versioning
 
-There is no schema version field yet. `migrateSavedState(saved)` in `state.js` upgrades older saves on every load: it fills missing room styles, gives artworks and pedestals without `rid` the nearest room, removes the legacy pedestal flag `up`, defaults a missing work year to `''`, and strips file extensions from old image names. It is unit tested in `tests/unit/state.test.js`. Add `v` to the saved state and the cloud `gallery` row in Phase 2, and branch on it inside `migrateSavedState`.
+There is no schema version field yet. `migrateSavedState(saved)` in `state.js` upgrades older saves on every load: it fills missing room styles, gives artworks and pedestals without `rid` the nearest room, removes the legacy pedestal flag `up`, defaults a missing work year to `''`, and strips file extensions from old image names. It is unit tested in `tests/unit/state.test.js`. Add `v` to the saved state and the cloud `gallery` row in Phase 3, when the gallery is first written to the cloud, and branch on it inside `migrateSavedState`. (Phase 2 writes no gallery data to the cloud, so there was nothing to version yet.)

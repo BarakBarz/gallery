@@ -1,7 +1,7 @@
 -- Virtual Gallery: initial schema, access control and storage policies.
 -- Run in the Supabase SQL editor (or via `supabase db push`). Idempotent where practical.
--- DRAFT: written without access to a live Supabase project. Test every policy
--- with the checks listed in SPEC.md section 9 before trusting it.
+-- Tested before first use against a local stand-in (supabase/tests/supabase_stub.sql) with
+-- supabase/tests/security_checks.sql; run that check file again in the real project after applying.
 
 create extension if not exists pgcrypto with schema extensions;
 
@@ -211,6 +211,45 @@ drop policy if exists gallery_obj_delete on storage.objects;
 create policy gallery_obj_delete on storage.objects
   for delete to authenticated
   using (bucket_id = 'gallery' and public.is_admin());
+
+-- ------------------------------------------------------------- comments
+-- Kept next to the schema so the rule behind each object is visible in the Supabase dashboard.
+
+comment on table public.admins is 'Owner accounts. Granted only by SQL in the Supabase console; RLS on with no policies, so the app can neither read nor write it.';
+comment on column public.admins.user_id is 'auth.users id of an admin.';
+comment on table public.viewers is 'Approved viewers, matched on the verified, lower-case email in the JWT. Admin only.';
+comment on column public.viewers.email is 'Lower-case email; the check constraint keeps it that way so matching is exact.';
+comment on column public.viewers.added_via is 'Invite that admitted (or re-admitted) this viewer. Informational; no foreign key so deleting an invite keeps the viewer.';
+comment on column public.viewers.revoked is 'True when the admin removed this viewer. Only a new valid invite sets it back to false.';
+comment on table public.invites is 'Invite links. Only the SHA-256 hash of the token is stored; the token itself exists only in the link. Admin only.';
+comment on column public.invites.token_hash is 'Hex SHA-256 of the token text from the #invite= fragment.';
+comment on column public.invites.uses is 'How many distinct people this link admitted; never exceeds max_uses.';
+comment on table public.gallery is 'The whole gallery state in one row (id = 1): layout, hung artworks, pedestals. Same JSON shapes as the client state. Read: admin or viewer. Write: admin.';
+comment on column public.gallery.layout is 'Client state.L: {rooms[], doors[]}.';
+comment on column public.gallery.artworks is 'Client state.a: hung artworks.';
+comment on column public.gallery.pedestals is 'Client state.p: pedestals with models.';
+comment on table public.works is 'Library of uploaded works. Read: admin or viewer. Write: admin.';
+comment on column public.works.id is 'Client-generated id, the same one used by artworks (w) and pedestals (m).';
+comment on column public.works.path is 'Object path inside the private bucket "gallery", immutable (works/<id>/<contenthash>.<ext>).';
+comment on column public.works.thumb_path is 'Path of the 400 px thumbnail; images only.';
+comment on column public.works.ratio is 'Width / height of the image; images only.';
+comment on column public.works.bytes is 'Stored size, for the egress and storage budget.';
+
+comment on function public.is_admin() is 'True when the caller''s auth.uid() is in public.admins. Security definer so policies can use it without exposing the table.';
+comment on function public.is_viewer() is 'True when the caller''s verified JWT email is an approved, non-revoked viewer.';
+comment on function public.my_role() is 'admin, viewer or none: tells the client which screen to show. Not a security control by itself; RLS is.';
+comment on function public.redeem_invite(text) is 'Turns a valid invite token into viewer access for the caller''s email. Does not consume a use for someone already approved. Returns false and changes nothing for expired, revoked, full or unknown tokens.';
+
+comment on policy viewers_admin_all on public.viewers is 'Only an admin can list, add, remove or restore viewers.';
+comment on policy invites_admin_all on public.invites is 'Only an admin can create, list or revoke invites.';
+comment on policy gallery_read on public.gallery is 'Admins and approved viewers can read the gallery.';
+comment on policy gallery_write on public.gallery is 'Only an admin can change the gallery.';
+comment on policy works_read on public.works is 'Admins and approved viewers can read the works list.';
+comment on policy works_write on public.works is 'Only an admin can add, change or delete works.';
+comment on policy gallery_obj_read on storage.objects is 'Admins and approved viewers can read files in the gallery bucket (through signed URLs).';
+comment on policy gallery_obj_insert on storage.objects is 'Only an admin can upload to the gallery bucket.';
+comment on policy gallery_obj_update on storage.objects is 'Only an admin can change files in the gallery bucket.';
+comment on policy gallery_obj_delete on storage.objects is 'Only an admin can delete files in the gallery bucket.';
 
 -- ------------------------------------------------------- admin bootstrap
 -- After the owner signs in with Google ONCE, run this in the SQL editor
