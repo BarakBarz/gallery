@@ -4,6 +4,9 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 
 ## [Unreleased]
 
+### Changed
+- Merging a pull request that already passed the checks publishes the site right away, without running the same checks again.
+
 ### Added
 - Cloud storage (Phase 3). When the owner is signed in, the gallery is stored in Supabase: rooms, hung works and pedestals in one row, each work as a row plus files. Changes save by themselves 1.5 seconds after the last edit; a small mark at the bottom shows "שומר…", "✓ נשמר", or a warning. A failed save is kept and retried. If the gallery was saved from another device in between, the app asks which version to keep.
 - Uploads in the cloud version: images are resized in the browser to at most 1600 px and saved as WebP (about 300 KB) with a 400 px thumbnail; images over 25 MB are refused. GLB models are stored as they are; a warning above 8 MB, refused above 30 MB, and files that are not GLB are refused. Renaming and deleting works save to the cloud; deleting asks first.

@@ -1,7 +1,8 @@
 name: Deploy to GitHub Pages
 
 # Every push to main runs the checks; only if they all pass is site/ published.
-# Pull requests and other branches run the checks without deploying.
+# Pull requests and other branches run the checks without deploying. A push whose files already
+# passed (the usual case right after merging a checked pull request) deploys without repeating them.
 
 on:
   push:
@@ -17,7 +18,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  reuse:
+    # After a merge, main usually holds exactly the files a pull request run already checked.
+    # Git names a set of files by its tree hash, so if an earlier successful run of this workflow
+    # was for a commit with the same tree, the checks would only repeat: skip them and deploy.
+    # Any doubt (an API error, no match) runs the full checks.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tested: ${{ steps.match.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: match
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tested=false
+          if [ "${{ github.event_name }}" = push ]; then
+            tree=$(git rev-parse 'HEAD^{tree}')
+            shas=$(gh api "repos/${{ github.repository }}/actions/workflows/pages.yml/runs?status=success&per_page=20" \
+              --jq '.workflow_runs[].head_sha' || true)
+            for sha in $shas; do
+              if [ "$(gh api "repos/${{ github.repository }}/git/commits/$sha" --jq .tree.sha || true)" = "$tree" ]; then
+                echo "Files $tree already passed in the run for $sha"
+                tested=true
+                break
+              fi
+            done
+          fi
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: reuse
+    if: needs.reuse.outputs.tested != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,6 +93,8 @@ jobs:
           path: tests/out/
 
   database:
+    needs: reuse
+    if: needs.reuse.outputs.tested != 'true'
     # Runs the migrations and the security checks (SPEC.md section 9, checks 1 to 5) on a
     # throwaway Postgres with a stand-in for Supabase's schemas. The real project is not touched.
     runs-on: ubuntu-latest
@@ -77,8 +114,12 @@ jobs:
         run: supabase/tests/run_local.sh
 
   deploy:
-    needs: [check, database]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [reuse, check, database]
+    # Skipped checks would normally skip this job too; !cancelled() lets it run when the files
+    # were already checked, and still never after a failed check.
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      (needs.reuse.outputs.tested == 'true' || (needs.check.result == 'success' && needs.database.result == 'success'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
