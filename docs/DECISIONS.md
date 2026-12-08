@@ -104,3 +104,9 @@ Format: short ADRs (context, decision, consequences). Add a new one whenever a c
 - **Context:** Files are cached on the device to protect the download budget (ADR-009) and the gallery is kept for offline use. The content is a child's artworks; a family computer or a borrowed phone may be shared.
 - **Decision:** Signing out (from the settings panel or a gate screen) deletes the Cache Storage `gallery-files-v1` and the IndexedDB `gal-cloud` before the session ends. The local-only gallery `gal` is not touched. If the role check cannot reach the server, the gate offers to open the admin's own offline copy; writes still need the database's approval when the connection is back.
 - **Consequences:** After signing out, the next sign-in on that device downloads the files again (counted against the monthly budget). A device that is never signed out keeps the files, as any browser keeps what it has shown.
+
+## ADR-020: A push to main does not repeat checks its files already passed
+- **Status:** accepted
+- **Context:** Every pull request runs the full checks (about 6 minutes, mostly the browser tests). Merging it pushes to main, which ran them all again on the very same files before deploying, so the owner waited twice for nothing.
+- **Decision:** The first job of `pages.yml` compares the pushed commit's tree hash (git's name for an exact set of files) with the commits of the last 20 successful runs of the workflow. On a match it skips `check` and `database` and deploys. No match, any other event, or an API error runs the full checks.
+- **Consequences:** A merge of an up-to-date, checked pull request deploys in about a minute. If main moved on before the merge, the files differ and everything runs as before. A pull request run tests GitHub's merge of the branch into main of that moment; matching on the branch's own tree is the same set of files whenever the branch already contained main, which is the usual case here.

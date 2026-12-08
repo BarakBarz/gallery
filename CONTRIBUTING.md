@@ -21,7 +21,7 @@ python3 tests/gate.py http://localhost:8080/     # sign-in screens against a fak
 python3 tests/cloud.py http://localhost:8080/    # cloud storage, sync, migration against a fake Supabase (needs pillow)
 PGURL=postgres://... supabase/tests/run_local.sh # migrations + security checks, THROWAWAY Postgres only
 ```
-`npm run format` fixes formatting. CI runs all of the above before every deploy (`.github/workflows/pages.yml`).
+`npm run format` fixes formatting. CI runs all of the above before every deploy (`.github/workflows/pages.yml`). A push to main whose files already passed in an earlier run, such as merging a checked pull request, deploys without running them again (docs/DECISIONS.md ADR-020).
 Open the screenshots in `tests/out/`. Green tests do not prove it looks right.
 
 ## Code style
