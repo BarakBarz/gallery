@@ -1,0 +1,36 @@
+# Security
+
+Content: a child's artworks. Treat it as private family material.
+
+## What is public and what is not
+| Item | Visibility |
+|---|---|
+| Repository and the site code | Public (free GitHub Pages requires it) |
+| Supabase project URL and `anon` key | Public by design. Safe only because every table and file is protected by row-level security and storage policies |
+| `service_role` key | Must never exist in the repo, the site, chat, or CI logs |
+| Artworks, models, layout, viewer list, invites | Private. Readable only by an admin or an approved viewer |
+
+## Controls
+1. **Access in the database.** RLS is enabled on every table. Reads need `is_admin()` or `is_viewer()`. Writes need `is_admin()`. Signed-out requests get nothing. The client UI hides controls, but never is the control.
+2. **Private storage.** The bucket is private. Files are fetched through signed URLs with a short life (10 to 60 minutes). Upload, update and delete are admin only.
+3. **Identity.** Only providers that verify the email: Google and the email one-time code. Password and anonymous sign-in are off. Viewers are matched on the verified lower-case email in the JWT.
+4. **Invites.** 256-bit random token, only its SHA-256 hash is stored, 24-hour lifetime, limited uses, revocable. The link carries the token in the URL fragment so servers never see it, and the app removes it from the address bar after reading it. Redemption is a single database function, so there is no separate server to attack.
+5. **Admin is granted only by SQL** in the Supabase console. Nothing in the app can create an admin.
+6. **Least privilege functions.** Security-definer functions fix `search_path` to empty and use schema-qualified names. Anonymous callers have no execute rights.
+7. **Content handling.** Anything from the database or a file name is inserted into the page as text, never as HTML. This includes work names, years and labels.
+8. **Upload limits.** File size and MIME allow-list on the bucket; client-side checks before upload.
+
+## Known limits (be honest with the owner)
+- An approved viewer keeps access until removed, and can be removed at any time. Already issued signed URLs work until they expire.
+- An approved viewer can save images they can see. This is a viewing tool, not copy protection.
+- Anyone can try to sign up with an email, which triggers a verification mail to that address. They get no access, but it is a nuisance vector. Add a CAPTCHA if abuse appears.
+- Free email sending is rate limited until custom SMTP is configured.
+
+## Checklist before each release
+- [ ] No keys or tokens in the diff (search for `service_role`, `sb_secret`, `eyJ`).
+- [ ] New tables have RLS enabled and policies tested with an unapproved account.
+- [ ] Acceptance checks 1 to 7 in SPEC.md section 9 still pass.
+- [ ] Dependencies pinned to exact versions; CDN scripts only from trusted hosts.
+
+## Reporting a problem
+This is a private family project. Tell the owner directly; do not open a public issue containing details of an access problem.

@@ -1,0 +1,44 @@
+# Contributing
+
+Whether you are the owner, a developer helping out, or Claude Code: the same rules.
+
+## Run it
+There is no build. Open `site/index.html` through any static server (module scripts need `http://`, not `file://`, once Phase 1b is done):
+```
+python3 -m http.server -d site 8080     # then open http://localhost:8080
+```
+Leave `site/config.js` empty to run in local-only mode (data in your browser).
+
+## Test it
+```
+npm i                                   # installs dev tools (from Phase 1b)
+npm run lint && npm run format:check    # style and mistakes
+npm test                                # unit tests (node --test)
+THREE_DIR=$PWD/node_modules/three python3 tests/smoke.py    # browser smoke test
+```
+Open the screenshots in `tests/out/`. Green tests do not prove it looks right.
+
+## Code style
+- ES modules, `const` by default, `===` always, no globals except `THREE` and `window.GALLERY_CONFIG`.
+- Descriptive names. Constants in `UPPER_SNAKE_CASE`, functions and variables in `camelCase`, types in `PascalCase`.
+- No inline `onclick` in HTML. Wire events in code.
+- Every exported function and every non-trivial internal one has JSDoc: what it does, `@param` and `@returns` with types, and side effects. Every module starts with a header comment saying what it owns.
+- Comments explain why, not what. Units go in names or comments (meters, degrees).
+- Keep pure logic (geometry, edits, history) free of DOM and Three.js so it can be unit tested.
+- Insert untrusted text with `textContent`, never `innerHTML`.
+- One change per commit; small commits.
+
+## Commits and versions
+- [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`. Example: `fix(plan): keep art on the wall when a room is rotated`.
+- [Semantic Versioning](https://semver.org/). Record every user-visible change in `CHANGELOG.md` ([Keep a Changelog](https://keepachangelog.com/) format) in the same commit.
+- Tag each finished phase.
+
+## Pull request checklist
+- [ ] Lint, format, unit tests and smoke test pass; screenshots checked.
+- [ ] JSDoc added or updated; `docs/ARCHITECTURE.md` and `docs/DATA-MODEL.md` updated if structure or data changed.
+- [ ] `CHANGELOG.md` updated. An ADR added if a decision was made.
+- [ ] New tables have RLS and policies; no secrets in the diff (see `docs/SECURITY.md`).
+- [ ] Works on a phone-sized viewport.
+
+## Database changes
+New numbered file in `supabase/migrations/`. Never edit one that has been applied. Comment every table, column that is not obvious, and every policy with the rule it enforces.
