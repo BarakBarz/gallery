@@ -127,6 +127,22 @@ async def main():
                     return
                 await asyncio.sleep(0.1)
 
+        async def settled_screenshot(page, path, band=(0, 240, 900, 410), timeout=30.0):
+            """Screenshot once the scene stops changing: images and sculptures load at their own pace,
+            and the CI machine renders much slower than a laptop. Fixed waits were flaky there."""
+            previous, still = None, 0
+            for _ in range(int(timeout)):
+                await page.screenshot(path=path)
+                current = Image.open(path).convert("RGB").crop(band)
+                if previous is not None and sum(ImageStat.Stat(ImageChops.difference(previous, current)).mean) / 3 < 0.05:
+                    still += 1
+                    if still >= 2:
+                        return
+                else:
+                    still = 0
+                previous = current
+                await asyncio.sleep(1)
+
         async def wait_for(page, js, timeout=15000):
             await page.wait_for_function(js, timeout=timeout)
 
@@ -140,8 +156,7 @@ async def main():
         await wait_for(page_a, "()=>typeof window.S==='object'")
         await page_a.evaluate(SEED, [base64.b64encode(GLB_RED).decode(), base64.b64encode(GLB_GREEN).decode()])
         await page_a.evaluate(STAND)
-        await page_a.wait_for_timeout(2500)
-        await page_a.screenshot(path=str(OUT / "cloud_local_before.png"))
+        await settled_screenshot(page_a, str(OUT / "cloud_local_before.png"))
         local_data = await editable(page_a)
         check("local: gallery has 4 works", await page_a.evaluate("()=>S.w.length") == 4)
 
@@ -189,9 +204,8 @@ async def main():
         await wait_for(page_b, "()=>S.w.length===4 && S.a.length===2")
         check("device B: same layout, hung works and pedestals", await editable(page_b) == local_data)
         await page_b.evaluate(STAND)
-        await wait_for(page_b, "()=>true")
-        await page_b.wait_for_timeout(3000)
-        await page_b.screenshot(path=str(OUT / "cloud_device_b.png"))
+        await until(lambda: {w["path"] for w in server.works.values() if w["id"] in ("img1", "img2", "g1")} <= set(server.downloads), 30)
+        await settled_screenshot(page_b, str(OUT / "cloud_device_b.png"))
         a_img = Image.open(OUT / "cloud_local_before.png").convert("RGB")
         b_img = Image.open(OUT / "cloud_device_b.png").convert("RGB")
         # Compare the band with the walls, the hung works and the sculpture. Floor parquet and ceiling slats
@@ -246,21 +260,22 @@ async def main():
         await page_b.evaluate("()=>{openPlan();sel=S.L.rooms[0].id;rotR(1)}")
         await page_b.wait_for_timeout(600)
         check("save waits for the 1.5 s debounce", server.gallery_writes == writes and await sync_status(page_b) == "pending")
-        await page_b.wait_for_timeout(1500)
+        await wait_for(page_b, "()=>document.getElementById('sync').dataset.status==='saved'", 10000)
+        await page_b.wait_for_timeout(500)
         check("then saves once", server.gallery_writes == writes + 1 and await sync_status(page_b) == "saved")
         check("cloud row has the edit", server.gallery["layout"]["rooms"][0]["w"] == 10, server.gallery["layout"]["rooms"][0]["w"])
 
         server.fail_writes = True
         await page_b.evaluate("()=>undo()")
-        await page_b.wait_for_timeout(2200)
+        await wait_for(page_b, "()=>document.getElementById('sync').dataset.status==='error'", 10000)
         check("failed save shows an error and keeps the edit", await sync_status(page_b) == "error" and server.gallery["layout"]["rooms"][0]["w"] == 10)
         server.fail_writes = False
-        await wait_for(page_b, "()=>document.getElementById('sync').dataset.status==='saved'", 8000)
+        await wait_for(page_b, "()=>document.getElementById('sync').dataset.status==='saved'", 15000)
         check("retry saves the edit", server.gallery["layout"]["rooms"][0]["w"] == 20)
 
         server.touch_from_other_device()
         await page_b.evaluate("()=>redo()")
-        await wait_for(page_b, "()=>document.getElementById('sync').dataset.status==='saved'", 8000)
+        await wait_for(page_b, "()=>document.getElementById('sync').dataset.status==='saved'", 15000)
         check("conflict with another device asks the owner", any("ממכשיר אחר" in d for d in dialogs_b), dialogs_b)
         check("owner kept this device's version", server.gallery["layout"]["rooms"][0]["w"] == 10)
         await page_b.evaluate("()=>closePlan()")
@@ -290,12 +305,13 @@ async def main():
         name_input = page_b.locator("#wl input").first
         await name_input.fill("שמש גדולה")
         await name_input.dispatch_event("change")
-        await page_b.wait_for_timeout(500)
+        await until(lambda: server.works["img1"]["name"] == "שמש גדולה", 10)
         check("rename saved to the works table", server.works["img1"]["name"] == "שמש גדולה", server.works["img1"]["name"])
 
         doomed = server.works[new_ids[0]] if new_ids else {}
         await page_b.locator("#wl .wr").nth(4).locator("b").click()
-        await page_b.wait_for_timeout(1500)
+        # Delete saves the gallery first, then removes the row, then the files: wait for the last step.
+        await until(lambda: doomed.get("thumb_path") not in server.objects, 15)
         check("delete asks first", any("למחוק" in d for d in dialogs_b))
         check("delete removes the row and both files", new_ids and new_ids[0] not in server.works
               and doomed.get("path") not in server.objects and doomed.get("thumb_path") not in server.objects)
