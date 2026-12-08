@@ -1,12 +1,15 @@
-"""An in-memory stand-in for the parts of Supabase the app uses, for browser tests (tests/cloud.py).
+"""An in-memory stand-in for the parts of Supabase the app uses, for browser tests (tests/cloud.py,
+tests/viewer.py).
 
-It answers what supabase-js sends: auth (email code, session), the my_role RPC, PostgREST reads and
-writes on `gallery` and `works`, and Storage upload, signed URLs, signed downloads and remove.
+It answers what supabase-js sends: auth (email code, session), the my_role and redeem_invite_status
+RPCs, PostgREST reads and writes on `gallery`, `works`, `invites` and `viewers`, and Storage upload,
+signed URLs, signed downloads and remove. Each signed-in browser is the email it typed, read back
+from its bearer token, so one fake can serve the admin and a viewer at once.
 No access rules are modelled here: RLS is tested in the database itself (supabase/tests/). This only
 checks that the app sends the right requests and handles the answers, failures included.
 """
-import base64, json, re, time, secrets
-from datetime import datetime, timezone
+import base64, hashlib, json, re, time, secrets, uuid
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse, parse_qs, unquote
 
 PROJECT = "https://test-project.supabase.co"
@@ -33,8 +36,18 @@ def session_body(email):
     }
 
 
-def stamp():
-    return datetime.now(timezone.utc).isoformat()
+def stamp(hours=0):
+    return (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat()
+
+
+def email_of(req):
+    """The email inside the request's bearer token, or '' when signed out (anon key only)."""
+    auth = req.headers.get("authorization", "")
+    try:
+        payload = auth.split(" ", 1)[1].split(".")[1]
+        return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["email"].lower()
+    except Exception:
+        return ""
 
 
 def parse_multipart(body, content_type):
@@ -50,7 +63,11 @@ def parse_multipart(body, content_type):
 
 class FakeSupabase:
     def __init__(self):
-        self.role = "admin"
+        self.role = "admin"          # what my_role answers; None: worked out per email (admins, viewers)
+        self.admins = {EMAIL}
+        self.invites = {}            # id -> row (token_hash, label, expires_at, max_uses, uses, revoked, created_at)
+        self.viewers = {}            # email -> row (email, added_via, created_at, revoked)
+        self.fail_redeem = False     # redeem_invite_status answers 500
         self.gallery = None          # dict with layout, artworks, pedestals, v, updated_at
         self.works = {}              # id -> row, insertion ordered
         self.objects = {}            # path -> (bytes, content type)
@@ -69,7 +86,7 @@ class FakeSupabase:
         url = urlparse(req.url)
         path = url.path
         query = parse_qs(url.query)
-        self.calls.append((req.method, path))
+        self.calls.append((req.method, path, url.query))
 
         async def reply(body=None, status=200, raw=None, ctype="application/json"):
             await route.fulfill(status=status, headers=CORS, content_type=ctype,
@@ -80,14 +97,22 @@ class FakeSupabase:
         # ---- auth
         if path == "/auth/v1/otp":
             return await reply({})
-        if path in ("/auth/v1/verify", "/auth/v1/token"):
+        if path == "/auth/v1/verify":
+            return await reply(session_body(json.loads(req.post_data or "{}").get("email") or EMAIL))
+        if path == "/auth/v1/token":
             return await reply(session_body(EMAIL))
         if path == "/auth/v1/logout":
             return await route.fulfill(status=204, headers=CORS)
         if path == "/auth/v1/user":
-            return await reply(session_body(EMAIL)["user"])
+            return await reply(session_body(email_of(req) or EMAIL)["user"])
         if path == "/rest/v1/rpc/my_role":
-            return await reply(self.role)
+            return await reply(self.role_of(email_of(req)))
+        if path == "/rest/v1/rpc/redeem_invite_status":
+            if self.fail_redeem:
+                return await reply({"message": "boom"}, 500)
+            return await reply(self.redeem(email_of(req), json.loads(req.post_data or "{}").get("p_token")))
+        if path in ("/rest/v1/invites", "/rest/v1/viewers"):
+            return await self.admin_table(path.rsplit("/", 1)[1], req, query, reply)
         # ---- tables
         if path == "/rest/v1/gallery":
             return await self.gallery_table(req, query, reply)
@@ -120,6 +145,70 @@ class FakeSupabase:
             data, ctype = self.objects[key]
             return await route.fulfill(status=200, headers=CORS, content_type=ctype or "application/octet-stream", body=data)
         return await reply({"message": "not mocked: " + path}, 404)
+
+    def role_of(self, email):
+        if self.role is not None:
+            return self.role
+        if email in self.admins:
+            return "admin"
+        viewer = self.viewers.get(email)
+        return "viewer" if viewer and not viewer["revoked"] else "none"
+
+    def add_invite(self, token, label=None, max_uses=5, uses=0, revoked=False, hours=24):
+        """Store an invite the way the app does: only the hex SHA-256 of the token."""
+        row = {"id": str(uuid.uuid4()), "token_hash": hashlib.sha256(token.encode()).hexdigest(), "label": label,
+               "expires_at": stamp(hours), "max_uses": max_uses, "uses": uses, "revoked": revoked, "created_at": stamp()}
+        self.invites[row["id"]] = row
+        return row
+
+    def redeem(self, email, token):
+        """Same rules, in the same order, as redeem_invite_status in 0004_invites.sql."""
+        if not email:
+            return "no_email"
+        if not token or len(token) < 20:
+            return "invalid"
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        inv = next((r for r in self.invites.values() if r["token_hash"] == digest), None)
+        if not inv:
+            return "invalid"
+        if inv["revoked"]:
+            return "revoked"
+        if inv["expires_at"] < stamp():
+            return "expired"
+        if email in self.viewers and not self.viewers[email]["revoked"]:
+            return "ok"
+        if inv["uses"] >= inv["max_uses"]:
+            return "full"
+        self.viewers[email] = {"email": email, "added_via": inv["id"], "created_at": stamp(), "revoked": False}
+        inv["uses"] += 1
+        return "ok"
+
+    async def admin_table(self, name, req, query, reply):
+        """invites and viewers: admin only, like their RLS policies (others get no rows / an error)."""
+        rows = self.invites if name == "invites" else self.viewers
+        is_admin = self.role_of(email_of(req)) == "admin"
+        cols = query.get("select", ["*"])[0]
+        pick = lambda row: dict(row) if cols == "*" else {c.strip(): row.get(c.strip()) for c in cols.split(",")}
+        if req.method == "GET":
+            found = sorted(rows.values(), key=lambda r: r["created_at"], reverse=True) if is_admin else []
+            return await reply([pick(r) for r in found])
+        if not is_admin:
+            return await reply({"code": "42501", "message": "new row violates row-level security policy"}, 403)
+        key = "id" if name == "invites" else "email"
+        if req.method == "POST" and name == "invites":
+            body = json.loads(req.post_data)
+            row = {"id": str(uuid.uuid4()), "expires_at": stamp(24), "uses": 0, "revoked": False, "created_at": stamp(),
+                   "max_uses": 5, "label": None, **body}
+            self.invites[row["id"]] = row
+            if "vnd.pgrst.object" in req.headers.get("accept", ""):
+                return await reply(pick(row), 201)
+            return await reply([pick(row)], 201)
+        if req.method == "PATCH":
+            target = query.get(key, [""])[0].removeprefix("eq.")
+            if target in rows:
+                rows[target].update(json.loads(req.post_data))
+            return await reply(None, 204, raw="")
+        return await reply({"message": "method"}, 405)
 
     async def gallery_table(self, req, query, reply):
         def pick(row):

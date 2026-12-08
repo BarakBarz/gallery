@@ -7,10 +7,15 @@
  * Must not: grant access. It only chooses a screen from what the database answers (`my_role`);
  * every read and write is still checked by RLS. Must not start the gallery itself: it resolves
  * a promise and main.js boots.
- * Depends on: auth-rules.js, storage/cloud-auth.js, storage/local.js, storage/file-cache.js, dom.js.
+ * Depends on: auth-rules.js, invite-rules.js, storage/cloud-auth.js, storage/cloud-invites.js,
+ * storage/local.js, storage/file-cache.js, dom.js.
  *
- * Scope until Phase 4: an admin gets the full app, saving to the cloud (Phase 3); an approved
- * viewer sees a "coming soon" screen until viewer mode lands in Phase 4.
+ * Roles: an admin gets the full app, saving to the cloud (Phase 3); an approved viewer gets the
+ * read-only viewer mode (Phase 4); anyone else sees "no access".
+ * Invites (SPEC.md section 3): a `#invite=<token>` in the address is read first thing, kept in
+ * sessionStorage through the sign-in (Google leaves the page and comes back) and removed from
+ * the address bar at once. After sign-in, someone without access redeems it with
+ * `redeem_invite_status`; the answer picks the screen. Admins and viewers never spend a use.
  * Signing out also deletes this device's cloud copies (files and gallery), so a shared device
  * keeps nothing. If the role check fails for lack of connection and this device holds the
  * admin's own offline copy, the gate offers to open that copy; every write still goes through
@@ -27,6 +32,7 @@ import {
   urlWithoutAuthParams,
 } from './auth-rules.js';
 import { byId, el } from './dom.js';
+import { PENDING_INVITE_KEY, isPlausibleToken, readInviteFragment, redeemMessage } from './invite-rules.js';
 import {
   connect,
   currentSession,
@@ -37,11 +43,16 @@ import {
   signOut,
   verifyEmailCode,
 } from './storage/cloud-auth.js';
+import { redeemInvite } from './storage/cloud-invites.js';
 import { clearFileCache } from './storage/file-cache.js';
 import { clearOfflineCopy, loadOfflineCopy } from './storage/local.js';
 
 /** @typedef {import('./auth-rules.js').BackendConfig} BackendConfig */
-/** @typedef {{email: string}} Account Who is signed in, for the account row. */
+/**
+ * @typedef {object} Account Who is signed in and what they may see.
+ * @property {string} email Signed-in email.
+ * @property {'admin'|'viewer'} role Full app, or the read-only viewer mode.
+ */
 
 const NO_ACCESS_TEXT = 'אין לך גישה. בקש קישור הזמנה.';
 const NETWORK_ERROR_TEXT = 'אין חיבור לשרת של הגלריה. בדקו את האינטרנט ונסו שוב.';
@@ -132,11 +143,11 @@ function showError(text, retry, openOffline = null) {
 /**
  * Sign-in screen: Google, or an email that gets a one-time code.
  *
- * @param {(account: Account) => void} onAdmin Called when an admin is signed in.
+ * @param {(account: Account) => void} onEnter Called when an admin or viewer is signed in.
  * @param {string} [message] An error to show above the buttons (e.g. a failed Google return).
  * @returns {void}
  */
-function showSignIn(onAdmin, message) {
+function showSignIn(onEnter, message) {
   const error = line(message || '', 'gate-error');
   error.hidden = !message;
   /**
@@ -182,7 +193,7 @@ function showSignIn(onAdmin, message) {
     sendButton.setAttribute('disabled', '');
     try {
       await sendEmailCode(email);
-      showCodeEntry(email, onAdmin);
+      showCodeEntry(email, onEnter);
     } catch (err) {
       console.warn('Email code not sent', err);
       sendButton.removeAttribute('disabled');
@@ -190,17 +201,20 @@ function showSignIn(onAdmin, message) {
     }
   });
 
-  showCard([line('גלריה פרטית. כדי להיכנס, התחברו עם Google או עם קוד שנשלח למייל.'), googleButton, form, error]);
+  const intro = pendingInvite()
+    ? 'קיבלתם הזמנה לגלריה. כדי להיכנס, התחברו עם Google או עם קוד שנשלח למייל.'
+    : 'גלריה פרטית. כדי להיכנס, התחברו עם Google או עם קוד שנשלח למייל.';
+  showCard([line(intro), googleButton, form, error]);
 }
 
 /**
  * Code entry screen, after the email was sent.
  *
  * @param {string} email Where the code was sent.
- * @param {(account: Account) => void} onAdmin Called when an admin is signed in.
+ * @param {(account: Account) => void} onEnter Called when an admin or viewer is signed in.
  * @returns {void}
  */
-function showCodeEntry(email, onAdmin) {
+function showCodeEntry(email, onEnter) {
   const error = line('', 'gate-error');
   error.hidden = true;
   const codeInput = el('input', {
@@ -220,7 +234,7 @@ function showCodeEntry(email, onAdmin) {
     enterButton.setAttribute('disabled', '');
     try {
       await verifyEmailCode(email, code);
-      await showForRole(onAdmin);
+      await showForRole(onEnter);
     } catch (err) {
       console.warn('Code not accepted', err);
       enterButton.removeAttribute('disabled');
@@ -233,58 +247,110 @@ function showCodeEntry(email, onAdmin) {
     form,
     error,
     line('לא הגיע? בדקו בתיקיית הספאם.', 'gate-muted'),
-    el('button', { text: 'מייל אחר או קוד חדש', className: 'gate-link', on: { click: () => showSignIn(onAdmin) } }),
+    el('button', { text: 'מייל אחר או קוד חדש', className: 'gate-link', on: { click: () => showSignIn(onEnter) } }),
   ]);
   /** @type {HTMLInputElement} */ (codeInput).focus();
 }
 
 /**
- * Ask the database for this user's role and show the matching screen.
+ * The invite token kept for this tab, if any.
  *
- * @param {(account: Account) => void} onAdmin Called when an admin is signed in.
- * @returns {Promise<void>} Resolves when a screen is shown (or the admin was handed over).
+ * @returns {string|null} The token, or null.
  */
-async function showForRole(onAdmin) {
+function pendingInvite() {
+  try {
+    const token = sessionStorage.getItem(PENDING_INVITE_KEY);
+    return isPlausibleToken(token) ? token : null;
+  } catch {
+    return null; // storage refused (rare private modes): behave as if there was no link
+  }
+}
+
+/**
+ * Forget the kept invite token (used, refused, or not needed).
+ *
+ * @returns {void}
+ */
+function forgetInvite() {
+  try {
+    sessionStorage.removeItem(PENDING_INVITE_KEY);
+  } catch {
+    // nothing kept, nothing to forget
+  }
+}
+
+/**
+ * Move an invite token from the address bar to sessionStorage (SPEC.md section 3, step 3), so it
+ * survives the sign-in and never stays visible, in history, or in a copied address.
+ *
+ * @returns {void}
+ * Side effects: may write sessionStorage and rewrite the address bar.
+ */
+function takeInviteFromAddress() {
+  const { token, cleanHref } = readInviteFragment(location.href);
+  if (cleanHref === location.href) return;
+  history.replaceState(history.state, '', cleanHref);
+  if (!token) return;
+  try {
+    sessionStorage.setItem(PENDING_INVITE_KEY, token);
+  } catch {
+    console.warn('Invite could not be kept for the sign-in');
+  }
+}
+
+/**
+ * Ask the database for this user's role and show the matching screen. Someone without access who
+ * came with an invite link redeems it first.
+ *
+ * @param {(account: Account) => void} onEnter Called when an admin or viewer is signed in.
+ * @returns {Promise<void>} Resolves when a screen is shown (or the user was handed over).
+ */
+async function showForRole(onEnter) {
   showBusy('בודק הרשאות…');
   const session = await currentSession().catch(() => null);
-  if (!session) return showSignIn(onAdmin);
+  if (!session) return showSignIn(onEnter);
   const email = session.user.email || '';
   /**
    * Show the sign-in screen again after signing out.
    *
    * @returns {void}
    */
-  const backToSignIn = () => showSignIn(onAdmin);
+  const backToSignIn = () => showSignIn(onEnter);
+  /**
+   * Hide the gate and start the gallery.
+   *
+   * @param {'admin'|'viewer'} role Which app to start.
+   * @returns {void}
+   */
+  const enter = (role) => {
+    byId('gate').hidden = true;
+    onEnter({ email, role });
+  };
   let role;
   try {
     role = await fetchRole();
+    const token = pendingInvite();
+    if (role !== 'none' || !token) {
+      // Admins and approved viewers do not need the link; keeping it would spend a use later.
+      forgetInvite();
+    } else {
+      showBusy('מאשר את ההזמנה…');
+      const reason = await redeemInvite(token);
+      forgetInvite();
+      if (reason !== 'ok') {
+        return showCard([line(redeemMessage(reason), 'gate-error'), signedInRow(email, backToSignIn)]);
+      }
+      role = await fetchRole();
+    }
   } catch (err) {
+    // The token stays kept, so "try again" can still redeem it.
     console.error('my_role failed', err);
     const copy = await loadOfflineCopy(email);
-    /**
-     * Open the admin's own copy on this device while the cloud cannot be reached.
-     *
-     * @returns {void}
-     */
-    const openOffline = () => {
-      byId('gate').hidden = true;
-      onAdmin({ email });
-    };
-    return showError(
-      NETWORK_ERROR_TEXT,
-      () => showForRole(onAdmin),
-      copy && copy.role === 'admin' ? openOffline : null,
-    );
+    const offlineRole = copy && (copy.role === 'admin' || copy.role === 'viewer') ? copy.role : null;
+    return showError(NETWORK_ERROR_TEXT, () => showForRole(onEnter), offlineRole && (() => enter(offlineRole)));
   }
-  if (role === 'admin') {
-    byId('gate').hidden = true;
-    onAdmin({ email });
-  } else if (role === 'viewer') {
-    showCard([
-      line('הגישה שלך אושרה.'),
-      line('תצוגת הצופים בגלריה תיפתח כאן בקרוב.', 'gate-muted'),
-      signedInRow(email, backToSignIn),
-    ]);
+  if (role === 'admin' || role === 'viewer') {
+    enter(role);
   } else {
     showCard([line(NO_ACCESS_TEXT, 'gate-error'), signedInRow(email, backToSignIn)]);
   }
@@ -294,10 +360,13 @@ async function showForRole(onAdmin) {
  * Run the gate until an admin is signed in.
  *
  * @param {BackendConfig} config Project URL and anon key.
- * @returns {Promise<Account>} Resolves only for an admin; other roles stay on their screen.
- * Side effects: shows `#gate`, may rewrite the address bar to drop sign-in leftovers.
+ * @returns {Promise<Account>} Resolves for an admin or an approved viewer; anyone else stays on their screen.
+ * Side effects: shows `#gate`, may rewrite the address bar to drop sign-in leftovers and an
+ * invite token (kept in sessionStorage until it is redeemed).
  */
 export function runGate(config) {
+  // Before anything else, so the token is off the address bar even if loading fails.
+  takeInviteFromAddress();
   return new Promise((resolve) => {
     /**
      * Connect and show the first screen.
@@ -329,10 +398,10 @@ export function runGate(config) {
 }
 
 /**
- * Show who is signed in, with a sign-out button, in the settings panel (admin only).
+ * Show who is signed in, with a sign-out button, in the settings panel.
  * Signing out anywhere, including in another tab, reloads the page back to the gate.
  *
- * @param {Account} account Signed-in admin.
+ * @param {Account} account Signed-in admin or viewer.
  * @returns {void}
  * Side effects: fills `#account`, subscribes to auth changes.
  */

@@ -2,7 +2,7 @@
 
 A private 3D gallery for a child's artworks. Walk through rooms and corridors, see framed drawings on the walls and sculptures on pedestals. The owner edits the building from a top-down plan view; family and friends view by invitation.
 
-Current state: a working app (`site/index.html` plus ES modules in `site/src/`) with sign-in in front of it when Supabase is configured (Phase 2). The owner's gallery is stored in Supabase, with automatic saving, compressed uploads and a button that moves a gallery saved in the browser to the cloud (Phase 3). Next: invitations and viewer mode (see `SPEC.md`).
+Current state: a working app (`site/index.html` plus ES modules in `site/src/`) with sign-in in front of it when Supabase is configured (Phase 2). The owner's gallery is stored in Supabase, with automatic saving, compressed uploads and a button that moves a gallery saved in the browser to the cloud (Phase 3). The owner shares it with invite links, and invited family and friends walk through it in a read-only viewer mode (Phase 4). Next: hardening and the Hebrew user guide (see `SPEC.md`).
 
 ## Where to read
 | If you want to... | Read |

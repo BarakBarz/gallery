@@ -17,8 +17,9 @@ npm run typecheck                       # JSDoc types, strict
 npm test                                # unit tests (node --test, tests/unit/)
 npm run serve &                         # static server on port 8080
 python3 tests/smoke.py http://localhost:8080/    # browser smoke test (always local-only mode)
-python3 tests/gate.py http://localhost:8080/     # sign-in screens against a fake Supabase
+python3 tests/gate.py http://localhost:8080/     # sign-in screens and invite links against a fake Supabase
 python3 tests/cloud.py http://localhost:8080/    # cloud storage, sync, migration against a fake Supabase (needs pillow)
+python3 tests/viewer.py http://localhost:8080/   # Share screen, invite links, viewer mode on a phone, against a fake Supabase
 PGURL=postgres://... supabase/tests/run_local.sh # migrations + security checks, THROWAWAY Postgres only
 ```
 `npm run format` fixes formatting. CI runs all of the above before every deploy (`.github/workflows/pages.yml`). A push to main whose files already passed in an earlier run, such as merging a checked pull request, deploys without running them again (docs/DECISIONS.md ADR-020).

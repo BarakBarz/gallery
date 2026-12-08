@@ -78,15 +78,17 @@ A cloud work never has `d`; a local work never has `path`. Code that shows a wor
 
 ## Runtime state (never saved)
 
-`session` in `state.js` (typedef `Session`): view mode, edit toggle, first or third person, player position and look angles, chosen hang size, the nail (`cursor`), a lifted pedestal, the selected room, and dirty flags. `history` holds the undo and redo stacks. Neither is stored anywhere.
+`session` in `state.js` (typedef `Session`): view mode, edit toggle, read-only (viewer mode), first or third person, player position and look angles, chosen hang size, the nail (`cursor`), a lifted pedestal, the selected room, and dirty flags. `history` holds the undo and redo stacks. Neither is stored anywhere.
 
 ## Sign-in session (browser)
 
 With a backend configured, supabase-js keeps the signed-in session in `localStorage` under `sb-<project-ref>-auth-token` (access token, refresh token, user). The app does not read or write it directly; signing out removes it. During Google sign-in the library also keeps a one-time PKCE verifier there until the return. Nothing about the gallery itself is stored there.
 
+An invite token from a `#invite=` link is kept in `sessionStorage` under `gallery-invite` (this tab only) from the moment the page opens until it is redeemed, refused, or found not needed (the user is already an admin or a viewer). It is never put in `localStorage`, a cookie or a URL.
+
 ## Database (Supabase)
 
-Tables, functions and policies are in `supabase/migrations/0001_init.sql`, with a `comment on` for each one. `0002_api_grants.sql` gives signed-in users (`authenticated`) table rights on `gallery`, `works`, `viewers` and `invites`, so their requests reach the RLS policies; `admins` gets none. Roles come from `public.admins` (by `auth.users` id) and `public.viewers` (by lower-case verified email); `my_role()` returns `admin`, `viewer` or `none`. `0003_storage_sync.sql` adds what Phase 3 needs (below).
+Tables, functions and policies are in `supabase/migrations/0001_init.sql`, with a `comment on` for each one. `0002_api_grants.sql` gives signed-in users (`authenticated`) table rights on `gallery`, `works`, `viewers` and `invites`, so their requests reach the RLS policies; `admins` gets none. Roles come from `public.admins` (by `auth.users` id) and `public.viewers` (by lower-case verified email); `my_role()` returns `admin`, `viewer` or `none`. `0003_storage_sync.sql` adds what Phase 3 needs (below). `0004_invites.sql` adds what Phase 4 needs (below).
 
 **`gallery`** (one row, `id = 1`)
 | Column | Holds |
@@ -99,14 +101,21 @@ Tables, functions and policies are in `supabase/migrations/0001_init.sql`, with 
 
 **Bucket `gallery`** (private): `works/<work id>/<content hash>.<ext>`. The hash is the first 128 bits of SHA-256 of the stored bytes, hex. Images: `.webp` (or `.jpg` where the browser cannot encode WebP), at most 1600 px and about 300 KB, plus a second file, the 400 px thumbnail. Models: `.glb`, stored as uploaded, type `model/gltf-binary`. A path never changes content, which is what lets every cache key on it. Uploaded with a one-year `Cache-Control`.
 
+**`invites`** (admin only): `id`, `token_hash` (hex SHA-256 of the token; the token itself is never stored), `label` (optional, at most 60 characters from the app), `expires_at` (default `now() + 24 hours` by the database clock since `0004`; the app does not send it), `max_uses` (1 to 100, default 5), `uses` (people admitted, never above `max_uses`), `revoked`, `created_at`. The app reads every column but `token_hash` (`InviteRow` in `invite-rules.js`).
+
+**`viewers`** (admin only): `email` (lower-case, primary key), `added_via` (the invite that last admitted them; no foreign key), `created_at`, `revoked` (set by "הסרה"; only a new valid invite sets it back). Rows are never deleted by the app, so the list shows removed people too (`ViewerRow`).
+
+**`redeem_invite_status(p_token)`** answers `ok`, `expired`, `full`, `revoked`, `invalid` or `no_email`, in that order of checks: no email, unknown or short token, revoked, expired, already approved (`ok`, nothing spent), full, then admit (insert or un-revoke the viewer, `uses + 1`, `ok`). `redeem_invite(p_token)` is `= 'ok'` of the same function.
+
 Invariants: every `artworks[].w` and `pedestals[].m` should name a `works` row (missing ones are skipped when drawing). When a work is deleted, the gallery row is saved first (without it), then the row, then its files.
 
 ## On this device (cloud mode)
 
 | Where | Key | Holds | Removed |
 |---|---|---|---|
-| IndexedDB `gal-cloud`, store `k`, key `s` | | Offline copy: `{email, role, baseUpdatedAt, dirty, data: {L, a, p}, works}` (typedef `OfflineCopy` in `cloud-rules.js`). `dirty` means edits not yet in the cloud; `baseUpdatedAt` is the cloud version they build on. Used only for the same `email`. | On sign-out |
-| Cache Storage `gallery-files-v1` | `https://gallery-files.invalid/<object path>` | Every file downloaded or uploaded on this device. The host can never resolve; it is only a key. | On sign-out |
+| IndexedDB `gal-cloud`, store `k`, key `s` | | Offline copy: `{email, role, baseUpdatedAt, dirty, data: {L, a, p}, works}` (typedef `OfflineCopy` in `cloud-rules.js`). `dirty` means edits not yet in the cloud; `baseUpdatedAt` is the cloud version they build on. Used only for the same `email`. A viewer's copy has `role: 'viewer'` and is never dirty. | On sign-out, or when a viewer is found removed |
+| Cache Storage `gallery-files-v1` | `https://gallery-files.invalid/<object path>` | Every file downloaded or uploaded on this device. The host can never resolve; it is only a key. | On sign-out, or when a viewer is found removed |
+| `sessionStorage` | `gallery-invite` | An invite token on its way through sign-in | When used, refused or not needed; when the tab closes |
 | `localStorage` | `gallery-quality` | `0`, `1` or `2` | Never (not private) |
 
 IndexedDB `gal` (local-only mode) is read in cloud mode only by the migration button, and never written or deleted there.

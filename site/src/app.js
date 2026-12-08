@@ -22,11 +22,14 @@ import { buildWorld, fixPlayerPosition, nailMarker } from './world.js';
 
 /**
  * Save after a change. Local-only mode: the whole state to this browser at once. Cloud mode:
- * to this device's copy at once and to the cloud 1.5 s after the last change. Fire and forget.
+ * to this device's copy at once and to the cloud 1.5 s after the last change. Viewer mode: nothing
+ * (some views, like leaving the map, call this out of habit; the database would refuse anyway).
+ * Fire and forget.
  *
  * @returns {void}
  */
 export function save() {
+  if (session.readOnly) return;
   if (session.cloud) requestCloudSave();
   else saveState(state);
 }
@@ -150,6 +153,7 @@ function restoreSnapshot(snap) {
  * @returns {void}
  */
 export function undo() {
+  if (session.readOnly) return;
   const snap = undoStep(history, snapshot());
   if (snap !== null) restoreSnapshot(snap);
 }
@@ -160,6 +164,7 @@ export function undo() {
  * @returns {void}
  */
 export function redo() {
+  if (session.readOnly) return;
   const snap = redoStep(history, snapshot());
   if (snap !== null) restoreSnapshot(snap);
 }

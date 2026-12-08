@@ -18,7 +18,7 @@ The plan screenshot sometimes shows a faint 150 px circle around the mouse (the 
 `smoke.py` replaces `config.js` with empty values, so it always tests local-only mode, whatever the deployed config holds.
 
 ## Sign-in gate
-`gate.py` (same setup, same arguments as `smoke.py`) tests the sign-in screens against a fake Supabase answered inside the test: signed out, email code with a bad email and a wrong code, unapproved, approved viewer, a server error with retry, the Google PKCE redirect and return (the `?code=` is exchanged and removed from the address, an `#invite=` fragment is kept), and the admin path with sign-out. It serves supabase-js from `node_modules`, which also checks the integrity hash in `site/src/storage/cloud-auth.js`. Screenshots: `tests/out/gate_*.png` (phone-sized first).
+`gate.py` (same setup, same arguments as `smoke.py`) tests the sign-in screens against a fake Supabase answered inside the test: signed out, email code with a bad email and a wrong code, unapproved, approved viewer (enters viewer mode), a server error with retry, and the admin path with sign-out. Invite links (SPEC.md check 6 and the browser side of check 5): the token leaves the address bar at once and is kept in `sessionStorage`; it is redeemed once after an email code and after the Google PKCE round trip (Google is sent the page address without it); it appears in no request URL and in no request body except the redeem call; each refusal (expired, full, revoked, invalid) shows its message; a failed redeem keeps the token for "try again"; an admin who opens a link spends nothing. Each scenario closes the previous one's page, so background 3D rendering does not slow the next. It serves supabase-js from `node_modules`, which also checks the integrity hash in `site/src/storage/cloud-auth.js`. Screenshots: `tests/out/gate_*.png` (phone-sized first).
 
 ## Cloud storage and sync
 `cloud.py` (same setup and arguments) tests Phase 3 against an in-memory fake of Supabase's tables and file storage (`fake_supabase.py`; it models requests and answers, not access rules, which `supabase/tests/` covers):
@@ -30,14 +30,23 @@ The plan screenshot sometimes shows a faint 150 px circle around the mouse (the 
 - Sign-out deletes the cached files and `gal-cloud` but keeps `gal`.
 Screenshots: `tests/out/cloud_*.png`, including phone-sized ones.
 
+## Share screen and viewer mode
+`viewer.py` (same setup and arguments) uses the same fake as `cloud.py`, which also answers the invite and viewer tables and `redeem_invite_status`, with each browser being the email it signed in with:
+- The admin uploads a small gallery, creates a link for 2 people in the Share screen, and copies it. Only the SHA-256 hash reaches the server; the label is cleaned; the link is gone when the panel closes.
+- **Check 10:** a guest opens the link on a phone-sized touch screen, signs in with a code and lands in viewer mode. They walk with the joystick, look by dragging, switch to third person and back, tap the painting and see it large (full image, name and year), and long-press without getting a menu. Undo, redo, the 🖼 menu, upload, edit mode, the works list, the Share and migration buttons and every plan tool are hidden; quality and sign-out are shown; dragging a room on the map only pans. Nothing is written to the cloud.
+- The admin sees "1 of 2" and the guest with the link's name, removes the guest and cancels the link. The guest's next visit shows "no access", and the cancelled link is refused for someone new.
+Screenshots: `tests/out/viewer_*.png`.
+
 ## Database
 The security checks (SPEC.md section 9, checks 1 to 5) live in `supabase/tests/`; see the README there.
 
 ## Unit tests
-`npm test` runs `tests/unit/*.test.js` with `node --test`. They cover the pure modules: walls and openings, collision and walkability, layout import validation (`layout.js`), art following its room, snapping and doors (`edit.js`), undo and redo (`history.js`), the upgrade of old saves (`state.js`), and the sign-in input checks, role parsing and address-bar cleanup (`auth-rules.js`).
+`npm test` runs `tests/unit/*.test.js` with `node --test`. They cover the pure modules: walls and openings, collision and walkability, layout import validation (`layout.js`), art following its room, snapping and doors (`edit.js`), undo and redo (`history.js`), the upgrade of old saves (`state.js`), the sign-in input checks, role parsing and address-bar cleanup (`auth-rules.js`), and the invite rules (`invite-rules.js`).
 
 If Chrome is already installed: `CHROME=/usr/bin/google-chrome`.
 
-Add a check here whenever you add behavior. Security checks for the cloud version are in `supabase/tests/` (database) and `gate.py` (screens).
+`invite-rules.test.js` covers the invite token (43 base64url characters, never repeated), its hash (equal to the database's), the link and reading it back from the address, the limits and labels, invite states and redeem messages. `no-secrets.test.js` is SPEC.md check 7: no service_role JWT or `sb_secret_` key in any file, and only a public key in `site/config.js`.
+
+Add a check here whenever you add behavior. Security checks for the cloud version are in `supabase/tests/` (database), `gate.py` (screens and invite links) and `viewer.py` (viewer mode).
 
 `node_modules/` and `tests/out/` are in `.gitignore`.

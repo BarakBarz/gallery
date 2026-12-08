@@ -9,6 +9,7 @@
  * Depends on: state.js, edit.js, layout.js, app.js, panels.js, room-panel.js, world.js, artworks.js, media.js, dom.js.
  *
  * Plan and world axes match: x to the right, z downward, so no flip is needed.
+ * In viewer mode (`session.readOnly`) it is a read-only map: pan, zoom, dots and tooltips only.
  */
 
 import { commitPlanEdit, recordHistory, save, snapshot } from './app.js';
@@ -282,7 +283,7 @@ function startRoomDrag(kind, room, edgeMask, px, py) {
 
 /**
  * One finger or mouse button down: door tool, edge of the selected room, the smallest room under
- * the pointer (select and move), or empty space (deselect and pan).
+ * the pointer (select and move), or empty space (deselect and pan). In viewer mode always pan.
  *
  * @param {PointerEvent} event Pointer event.
  * @returns {void}
@@ -290,6 +291,11 @@ function startRoomDrag(kind, room, edgeMask, px, py) {
 function handlePointerDown(event) {
   const px = event.clientX;
   const py = event.clientY;
+  if (session.readOnly) {
+    // Viewer mode: the map only pans and zooms; rooms and doors cannot be picked or moved.
+    drag = { kind: 'pan', x: px, y: py, viewX: planView.x, viewZ: planView.z };
+    return;
+  }
   if (tool === 'door') {
     toggleDoorAt(px, py);
     return;
