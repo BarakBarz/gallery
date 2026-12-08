@@ -6,14 +6,18 @@
  * Must not: contain feature logic. If something here grows, it belongs in a module.
  * Depends on: every other module (it is the only one that should).
  *
- * Boot: start with the default gallery so something shows at once, then load the save from
- * IndexedDB and rebuild with it.
+ * Boot: without a backend in site/config.js (local-only mode), start at once as before. With a
+ * backend, the access gate (gate.js) runs first and the gallery starts only for an admin.
+ * Either way the gallery starts with the default layout so something shows at once, then loads
+ * the save from IndexedDB and rebuilds with it.
  */
 
 import { redo, undo, updateHistoryButtons } from './app.js';
 import { rebuildArtworks } from './artworks.js';
 import { initControls, updateGalleryFrame } from './controls.js';
+import { readBackendConfig } from './auth-rules.js';
 import { IS_COARSE_POINTER, onClick } from './dom.js';
+import { runGate, showAccount } from './gate.js';
 import { showExport, showTemplates } from './layout-io.js';
 import { initSettingsPanel, openSettings } from './panels.js';
 import { drawPlan, initPlan, openPlan, resizePlanCanvas } from './plan.js';
@@ -93,4 +97,12 @@ function boot() {
   });
 }
 
-boot();
+const backendConfig = readBackendConfig(window.GALLERY_CONFIG);
+if (!backendConfig) {
+  boot();
+} else {
+  runGate(backendConfig).then((account) => {
+    boot();
+    showAccount(account);
+  });
+}

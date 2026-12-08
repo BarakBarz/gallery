@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 
 ## [Unreleased]
 
+### Added
+- Sign-in (Phase 2). When `site/config.js` has the Supabase settings, the gallery opens only after signing in with Google or with a one-time code sent by email. The owner (admin) gets the full gallery as before, with "signed in as" and a sign-out button in the settings panel. An account that was not approved sees "אין לך גישה. בקש קישור הזמנה.". An approved viewer sees a "coming soon" screen until viewer mode is added. Without settings, the app works locally exactly as before.
+- Database schema, access rules and storage rules (`supabase/migrations/0001_init.sql`), now with a description on every table, function and rule.
+- Security checks for the database (`supabase/tests/security_checks.sql`, 67 checks), run in CI on every push and by the owner in the Supabase SQL editor.
+- Browser test of the sign-in screens against a fake server (`tests/gate.py`).
+
 ### Changed
 - The app's code is split from one inline script into ES modules under `site/src/` (Phase 1b). No change in behavior: the smoke test passes unchanged and the 3D and plan screenshots match the previous version. The site must now be opened through a web server (GitHub Pages or `npm run serve`), not as a local file.
 - Menus and panels are built without HTML strings, and buttons no longer use inline `onclick`.

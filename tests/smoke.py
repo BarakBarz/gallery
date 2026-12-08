@@ -6,6 +6,7 @@ Run:          THREE_DIR=/path/to/node_modules/three python3 tests/smoke.py [URL_
 Optional env: CHROME=/usr/bin/google-chrome   (use an installed Chrome instead of Playwright's)
 
 Three.js is served from THREE_DIR instead of the CDN so the test works offline.
+config.js is replaced with empty values, so this always tests local-only mode (tests/gate.py covers sign-in).
 Screenshots land in tests/out/. Exits non-zero on any failed check or console error.
 """
 import asyncio, os, sys, json
@@ -39,7 +40,10 @@ async def main():
 
         async def route(r):
             u = r.request.url
-            if "three.min.js" in u:
+            if u.endswith("/config.js"):
+                # Local-only mode is what this test covers, whatever the deployed config.js holds.
+                await r.fulfill(body="window.GALLERY_CONFIG={supabaseUrl:'',supabaseAnonKey:''};", content_type="application/javascript")
+            elif "three.min.js" in u:
                 await r.fulfill(path=TH + "/build/three.min.js", content_type="application/javascript")
             elif "GLTFLoader" in u:
                 await r.fulfill(path=TH + "/examples/js/loaders/GLTFLoader.js", content_type="application/javascript")

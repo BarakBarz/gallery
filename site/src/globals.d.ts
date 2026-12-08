@@ -7,4 +7,6 @@ declare const THREE: any;
 /** Public Supabase settings from site/config.js. Empty values mean local-only mode. */
 interface Window {
   GALLERY_CONFIG?: { supabaseUrl: string; supabaseAnonKey: string };
+  /** Supabase library (UMD build), added by storage/cloud-auth.js only when a backend is configured. */
+  supabase?: typeof import('@supabase/supabase-js');
 }

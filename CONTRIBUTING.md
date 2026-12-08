@@ -16,7 +16,9 @@ npm run lint && npm run format:check    # mistakes, missing docs, formatting
 npm run typecheck                       # JSDoc types, strict
 npm test                                # unit tests (node --test, tests/unit/)
 npm run serve &                         # static server on port 8080
-python3 tests/smoke.py http://localhost:8080/    # browser smoke test
+python3 tests/smoke.py http://localhost:8080/    # browser smoke test (always local-only mode)
+python3 tests/gate.py http://localhost:8080/     # sign-in screens against a fake Supabase
+PGURL=postgres://... supabase/tests/run_local.sh # migrations + security checks, THROWAWAY Postgres only
 ```
 `npm run format` fixes formatting. CI runs all of the above before every deploy (`.github/workflows/pages.yml`).
 Open the screenshots in `tests/out/`. Green tests do not prove it looks right.
@@ -44,4 +46,4 @@ Open the screenshots in `tests/out/`. Green tests do not prove it looks right.
 - [ ] Works on a phone-sized viewport.
 
 ## Database changes
-New numbered file in `supabase/migrations/`. Never edit one that has been applied. Comment every table, column that is not obvious, and every policy with the rule it enforces.
+New numbered file in `supabase/migrations/`. Never edit one that has been applied. Comment every table, column that is not obvious, and every policy with the rule it enforces. Add checks for any new rule to `supabase/tests/security_checks.sql`, run `supabase/tests/run_local.sh` locally (CI runs it too), and after the owner applies the migration, have them run `security_checks.sql` in the SQL editor. See `supabase/tests/README.md`.
