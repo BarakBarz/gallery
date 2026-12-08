@@ -1,6 +1,6 @@
 # Architecture
 
-Status: describes the code as it is today (`site/index.html`, one file) and the target layout for Phase 1b. Update this file in the same commit as any change that affects it.
+Status: describes the code after Phase 1b (ES modules under `site/src/`). Update this file in the same commit as any change that affects it.
 
 ## 1. Overview
 
@@ -12,7 +12,7 @@ Browser
  └─ Storage layer    today: IndexedDB "gal"   ·   Phase 3: Supabase (rows + private files)
 ```
 
-Rendering is imperative: after the state changes, the world is rebuilt (`buildWorld`, `rebuild`). There is no framework and no virtual DOM.
+Rendering is imperative: after the state changes, the world is rebuilt (`buildWorld` in `world.js`, `rebuildArtworks` in `artworks.js`). There is no framework and no virtual DOM. UI panels are built with `document.createElement` and `textContent` (helper `el` in `dom.js`), never with HTML strings.
 
 ## 2. Coordinate conventions (read before touching geometry)
 
@@ -24,9 +24,9 @@ Rendering is imperative: after the state changes, the world is rebuilt (`buildWo
 - Wall thickness is 0.2 m, centered on the rectangle edge. Wall segments get a 0.1 m extension at original rectangle corners so corners close.
 - An artwork group is positioned at the wall surface plus 0.03 m along the wall normal. Its local `+z` axis faces the normal, and local `+x` is the viewer's right.
 
-## 3. Geometry engine (`calcGeo`)
+## 3. Geometry engine (`computeGeometry` in `layout.js`)
 
-Input: the layout `{rooms[], doors[]}`. Output: `{segs[], opens[]}`.
+Input: the layout `{rooms[], doors[]}`. Output: `{segments[], openings[]}` (typedefs `WallSegment` and `Opening` in `layout.js`). Both are recomputed on demand and never saved.
 
 Rules, applied to every edge of every room:
 1. An edge lying strictly inside another room's interior is removed (overlapping rooms merge into one space).
@@ -35,21 +35,21 @@ Rules, applied to every edge of every room:
 4. Doors cut a gap of width `w` out of any wall on their line, and are also recorded in `opens` with `door: 1`.
 5. Segments shorter than 0.04 m are dropped.
 
-Consumers: `buildWorld` (3D meshes and collision boxes) and `drawPlan` (2D lines). Both must call the same `calcGeo`.
+Consumers: `buildWorld` (3D meshes) and `drawPlan` (2D lines). Both call the same `computeGeometry`. Collision boxes come from `computeCollisionBoxes(geometry, rooms)`, which mirrors the wall and pillar sizes of `buildWorld`; change both together. Wall pieces that end at an original room corner are extended by 0.1 m (`wallExtent`).
 
-## 4. Art follows its room (`applyEdit`)
+## 4. Art follows its room (`applyRoomEdit` in `edit.js`)
 
-Artworks, pedestals and doors carry `rid`, the id of their room. When a room's rectangle changes (move, stretch, scale, rotate), `applyEdit(before, roomId, newRect, quarterTurns)` returns new layout, artworks and pedestals:
+Artworks, pedestals and doors carry `rid`, the id of their room. When a room's rectangle changes (move, stretch, scale, rotate), `applyRoomEdit(before, roomId, newRect, quarterTurns)` returns new layout, artworks and pedestals:
 - Rotation: positions and normals rotate about the old center.
 - Stretch or scale: per axis, a point within 1 m of an old edge keeps its distance to the matching new edge; other points scale proportionally.
 - Art on a pillar (`pl = 1`) translates with the room center and is not scaled.
 - Doors keep their side and fraction `t`; rotation remaps the side (T→R→B→L→T) and flips `t` when the edge direction reverses.
 
-`applyEdit` always starts from a snapshot, so dragging recomputes from the drag-start state and never accumulates error.
+`applyRoomEdit` always starts from a snapshot, so dragging recomputes from the drag-start state and never accumulates error. Snapping (`snapValue`, `snapSpan`), drag rectangles (`draggedRect`), scale and rotate rectangles, and new door placement (`makeDoor`) live in the same pure module.
 
 ## 5. Undo and redo
 
-Snapshots are JSON strings of `{L, a, p}` (layout, artworks, pedestals). The works library is not included. `HU` is the undo stack and `HR` the redo stack, each capped at 10. Any edit calls `push(before)` with a snapshot taken before the change, which clears redo. Slider edits take the snapshot at the first `input` event and push on `change`.
+Snapshots are JSON strings of `{L, a, p}` (layout, artworks, pedestals). The works library is not included. `history.js` (pure) holds `undoStack` and `redoStack`, each capped at 10. Any edit takes `snapshot()` before the change and calls `recordHistory(before)` (in `app.js`) afterwards, which clears redo. Slider edits take the snapshot at the first `input` event (`session.pendingSnapshot`) and record it on `change`. `undo`/`redo` in `app.js` restore a snapshot and refresh through `afterChange`.
 
 ## 6. Rendering and quality
 
@@ -59,34 +59,47 @@ Artwork images use unlit materials with tone mapping off, so colors stay true.
 
 ## 7. Walking and collision
 
-`ok(x, z, margin)`: the point must be inside some room rectangle, farther than the margin from every wall box and pillar, and farther than the margin from every pedestal (a lifted pedestal is ignored). Player margin 0.3 m, third-person camera 0.2 m.
+`isWalkable(x, z, margin, world)` in `layout.js` (pure), wrapped as `canStand(x, z, margin)` in `world.js`: the point must be inside some room rectangle (with 5 cm slack), farther than the margin from every wall box and pillar, and farther than the margin from every pedestal (a lifted pedestal is ignored). Player margin 0.3 m, third-person camera 0.2 m. Walking tests x and z separately, so the player slides along walls.
 
-## 8. Code map of `site/index.html` today (top to bottom)
+## 8. Modules (`site/src/`)
 
-utilities and layout templates → state and storage (IndexedDB) → history → procedural textures → scene, lights, environment → geometry (`calcGeo`, `buildWorld`) → walkability → artworks and pedestals → 3D picking, menus → settings and upload → 3D controls → plan editor (`applyEdit`, pointer handling, properties panel, templates, export/import) → plan drawing → main loop and boot.
+`index.html` holds only markup and styles. Three.js r128 and its GLTFLoader load as classic scripts from CDNs; then `src/main.js` loads as an ES module. Because of the module, the app must be served over `http://` (any static server), not opened as a file.
 
-## 9. Target layout for Phase 1b
+| Module | Kind | Owns |
+|---|---|---|
+| `util.js` | pure | `makeId`, `deepCopy`, `clamp` |
+| `layout.js` | pure | templates, `computeGeometry`, `doorPosition`, `wallExtent`, `computeCollisionBoxes`, `isWalkable`, `roomIdAt`, `validateLayoutImport` |
+| `edit.js` | pure | `applyRoomEdit`, `mapAxis`, snapping, `draggedRect`, `scaledRect`, `rotatedRect`, `makeDoor` |
+| `history.js` | pure | undo/redo stacks and snapshots |
+| `state.js` | no DOM | typedefs for every data shape, the shared `state` (saved), `session` (runtime) and `history` objects, `createDefaultState`, `migrateSavedState` |
+| `storage/local.js` | browser | IndexedDB `gal` adapter: `loadState`, `saveState` |
+| `dom.js` | browser | `byId`, `el` (safe element builder), `button`, `IS_COARSE_POINTER` |
+| `textures.js` | Three.js | procedural floor, shadow and glow textures |
+| `world.js` | Three.js | renderer, scene, camera, lights, building meshes, collision boxes, `canStand`, quality |
+| `artworks.js` | Three.js | frames, labels, pedestals, GLB models |
+| `app.js` | glue | `save`, `snapshot`, `recordHistory`, `commitPlanEdit`, `finishGalleryEdit`, `afterChange`, `undo`, `redo` |
+| `panels.js` | UI | menu panel `#mp`, settings panel `#sp`, works list, upload, quality |
+| `art-menu.js` | UI | the 3D context menu: hang, pedestals, model sliders |
+| `room-panel.js` | UI | room properties panel `#pp` and room-level edits |
+| `layout-io.js` | UI | templates menu, export and import |
+| `plan.js` | UI | plan canvas, view, gestures, door tool, `drawPlan` |
+| `controls.js` | UI | keyboard, look drag, joystick, picking, walking, camera |
+| `test-hooks.js` | test | legacy global names for `tests/smoke.py` (ADR-010) |
+| `main.js` | entry | boot order, toolbar wiring, resize, frame loop |
+| `globals.d.ts` | types | declares the `THREE` global for the type checker; never loaded by the browser |
 
-```
-site/
-  index.html          markup and styles only
-  config.js           public Supabase settings
-  src/
-    main.js           boot, wiring
-    state.js          state shape, typedefs, defaults, migration of old saves
-    layout.js         PURE: calcGeo, doorPos, templates      (no DOM, no THREE)
-    edit.js           PURE: applyEdit, snapping helpers      (no DOM, no THREE)
-    history.js        PURE: snapshot, push, undo, redo       (no DOM, no THREE)
-    world.js          Three.js build of walls, floors, ceilings, lights
-    artworks.js       frames, labels, pedestals, models
-    controls.js       movement, camera, joystick, picking
-    plan.js           plan canvas drawing and pointer editing
-    panels.js         settings, menus, properties, templates, export/import
-    storage/local.js  IndexedDB adapter
-    storage/cloud.js  Supabase adapter (Phase 3)
-tests/
-  unit/               node --test, for the PURE modules
-  smoke.py            browser smoke test
-```
+State lives in three shared objects from `state.js`. Modules change them in place and never replace them (`replaceState` swaps the contents of `state` when a save loads).
 
-Dependency direction: pure modules import nothing from the others; `world`, `artworks`, `plan`, `panels`, `controls` import pure modules and `state`; only `main` imports everything. Storage adapters implement one interface: `load() → state`, `saveState(state)`, `saveWork(work)`, `deleteWork(id)`, `getFileUrl(path)`.
+## 9. Dependency rules
+
+- Pure modules (`util`, `layout`, `edit`, `history`) import only other pure modules. No DOM, no `THREE`, no shared state. They are unit tested with `node --test` in `tests/unit/`. `state.js` imports only pure modules and has no DOM, so it is unit tested too.
+- `textures`, `world`, `artworks` import pure modules and `state`; they draw but build no UI.
+- UI modules (`app`, `panels`, `art-menu`, `room-panel`, `layout-io`, `plan`, `controls`) may import each other. These import cycles are deliberate and safe because every cross-module call happens at runtime, after all modules have loaded; no module calls another while it is being evaluated (ADR-011). Do not add top-level code that calls into another UI module.
+- Only `main.js` wires the toolbar buttons that open features, and starts the app.
+- Storage adapters share one interface. Local today: `loadState()`, `saveState(state)`. The cloud adapter (Phase 3) adds file calls (`saveWork`, `deleteWork`, `getFileUrl`).
+
+## 10. Boot and frame loop
+
+1. `main.js` fills `state` with the default template, wires input, installs test hooks, sizes the canvases, applies quality, builds the world, and starts `requestAnimationFrame`.
+2. `loadState()` reads IndexedDB. If a save exists, `migrateSavedState` upgrades it, `replaceState` swaps it in, and the world and artworks are rebuilt.
+3. Each frame: in plan mode, `drawPlan()` (which returns at once unless `session.planDirty`); in gallery mode, `updateGalleryFrame(dt)` then render. `dt` is capped at 0.05 s.

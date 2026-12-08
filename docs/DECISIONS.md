@@ -45,3 +45,20 @@ Format: short ADRs (context, decision, consequences). Add a new one whenever a c
 - **Context:** Signed URLs change on every request, so the HTTP cache never helps, and egress is capped.
 - **Decision:** Immutable, content-hashed object names, plus a client cache keyed by path.
 - **Consequences:** Returning visitors download each file once, protecting the monthly download budget.
+
+## ADR-010: Legacy global names kept for the smoke test
+- **Status:** accepted (Phase 1b)
+- **Context:** `tests/smoke.py` was written against the single-file app and reads and writes its globals (`S`, `px`, `sel`, `undo`, `SX`...). Modules have no globals. Phase 1b must prove "no change in behavior", and the clearest proof is the same test passing unchanged.
+- **Decision:** `site/src/test-hooks.js` defines those names on `window` as getters, setters and function aliases onto the real state and functions. App code never uses them.
+- **Consequences:** The smoke test stays the reference for behavior. The names are visible in the browser console; that exposes nothing new, because the browser already holds all of this data and access control lives in the database. When the smoke test is next rewritten, it can switch to the real names and this file can go.
+
+## ADR-011: UI modules may import each other
+- **Context:** Panels, the plan editor, the 3D menu and the "after a change" steps call each other (the plan opens the room panel, the room panel closes the plan, both save and record history). Forcing a strict one-way graph would need an event bus or callback registration, which is harder to follow for a non-developer.
+- **Decision:** Pure modules and `state.js` stay acyclic and DOM-free. UI modules may import each other, including in cycles, under one rule: no module calls into another while it is being loaded (only inside functions that run later). `main.js` wires the toolbar and starts everything.
+- **Consequences:** Plain function calls, easy to trace with "go to definition". Moving top-level code that calls another UI module would break loading; the rule is written in docs/ARCHITECTURE.md section 9.
+
+## ADR-012: Strict type checking of JSDoc, ESLint with required docs
+- **Status:** accepted (Phase 1b)
+- **Context:** ADR-001 chose JSDoc types over TypeScript. Types only help if they are checked.
+- **Decision:** `jsconfig.json` runs the TypeScript checker in `strict` mode over `site/src/` (`npm run typecheck`), with `THREE` declared as `any` in `globals.d.ts` (r128 has no matching type package). ESLint requires JSDoc with descriptions, parameter types and return types on every function declaration and every named function value; inline one-line callbacks are exempt as "trivially obvious" (CLAUDE.md). Lint, format check, type check, unit tests and the smoke test all run in CI before deploy.
+- **Consequences:** Mistakes such as a wrong field name or a possibly missing room are flagged before the browser runs. Three.js calls are not type checked.

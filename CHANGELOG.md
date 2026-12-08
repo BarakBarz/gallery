@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 
 ## [Unreleased]
 
+### Changed
+- The app's code is split from one inline script into ES modules under `site/src/` (Phase 1b). No change in behavior: the smoke test passes unchanged and the 3D and plan screenshots match the previous version. The site must now be opened through a web server (GitHub Pages or `npm run serve`), not as a local file.
+- Menus and panels are built without HTML strings, and buttons no longer use inline `onclick`.
+- Deploys now run lint, format check, type check, unit tests and the smoke test first; any failure stops the deploy.
+
+### Fixed
+- Work names containing quote marks or `<` `>` are shown as typed in the works list and the room name field (they used to be stripped).
+- Importing a layout rejects door sides other than T, B, L and R.
+
+### Added
+- Unit tests for geometry, room edits, history and the upgrade of old saves (`npm test`).
+- Developer tooling: ESLint, Prettier, strict JSDoc type checking (`package.json` scripts `lint`, `format`, `format:check`, `typecheck`, `test`, `serve`).
+
 ## [0.1.0] - 2026-12-08
 First version handed over to the repository. Local-only (data in the browser).
 

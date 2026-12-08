@@ -3,7 +3,7 @@
 Whether you are the owner, a developer helping out, or Claude Code: the same rules.
 
 ## Run it
-There is no build. Open `site/index.html` through any static server (module scripts need `http://`, not `file://`, once Phase 1b is done):
+There is no build. Serve `site/` with any static server (module scripts need `http://`, not `file://`):
 ```
 python3 -m http.server -d site 8080     # then open http://localhost:8080
 ```
@@ -11,11 +11,14 @@ Leave `site/config.js` empty to run in local-only mode (data in your browser).
 
 ## Test it
 ```
-npm i                                   # installs dev tools (from Phase 1b)
-npm run lint && npm run format:check    # style and mistakes
-npm test                                # unit tests (node --test)
-THREE_DIR=$PWD/node_modules/three python3 tests/smoke.py    # browser smoke test
+npm ci                                  # installs the pinned dev tools (and three for the smoke test)
+npm run lint && npm run format:check    # mistakes, missing docs, formatting
+npm run typecheck                       # JSDoc types, strict
+npm test                                # unit tests (node --test, tests/unit/)
+npm run serve &                         # static server on port 8080
+python3 tests/smoke.py http://localhost:8080/    # browser smoke test
 ```
+`npm run format` fixes formatting. CI runs all of the above before every deploy (`.github/workflows/pages.yml`).
 Open the screenshots in `tests/out/`. Green tests do not prove it looks right.
 
 ## Code style

@@ -2,7 +2,7 @@
 
 A private 3D gallery for a child's artworks. Walk through rooms and corridors, see framed drawings on the walls and sculptures on pedestals. The owner edits the building from a top-down plan view; family and friends view by invitation.
 
-Current state: a working local app (`site/index.html`). Next: cloud storage, sign-in and invitations (see `SPEC.md`).
+Current state: a working local app (`site/index.html` plus ES modules in `site/src/`), data kept in the browser. Next: cloud storage, sign-in and invitations (see `SPEC.md`).
 
 ## Where to read
 | If you want to... | Read |
@@ -20,6 +20,6 @@ Plain JavaScript, Three.js r128, GitHub Pages for the site, Supabase (free tier)
 
 ## Quick start
 ```
-python3 -m http.server -d site 8080
+npm run serve        # same as: python3 -m http.server -d site 8080
 ```
-Open `http://localhost:8080`. With an empty `site/config.js` the app runs locally and keeps data in the browser.
+Open `http://localhost:8080`. It must be served over http; opening `index.html` as a file does not work (ES modules). With an empty `site/config.js` the app runs locally and keeps data in the browser.

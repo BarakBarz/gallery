@@ -8,9 +8,9 @@ A private 3D virtual gallery of a child's artworks. Visitors walk through rooms 
 The owner is not a developer. Explain decisions briefly in plain language, in Hebrew when talking to them. Keep all in-app text in Hebrew, RTL.
 
 ## Current state
-- `site/index.html` is the whole app: one self-contained HTML file with inline JS, Three.js r128 from a CDN, state kept in the browser's IndexedDB (database `gal`). It works today and is already published as a Claude artifact.
-- Main parts inside it: layout engine (`calcGeo`: rooms as rectangles, walls and openings computed from them), world build (`buildWorld`), artworks and pedestals (`mkArt`, `mkPed`), 3D picking and menus, undo/redo (10 steps, snapshots of layout + artworks + pedestals), top-down plan editor (canvas, `drawPlan`), templates, layout export/import, quality levels.
-- State shape: `S = {w: works[], a: artworks[], p: pedestals[], L: {rooms[], doors[]}, q: quality}`. Artworks and pedestals carry `rid` (the room they belong to) and move with their room when the room is edited.
+- `site/index.html` holds markup and styles; the code is in ES modules under `site/src/` (split in Phase 1b, see docs/ARCHITECTURE.md section 8). Three.js r128 from a CDN, state kept in the browser's IndexedDB (database `gal`). The older single-file version is published as a Claude artifact.
+- Main parts: layout engine (`layout.js`, `computeGeometry`: rooms as rectangles, walls and openings computed from them), room edits (`edit.js`, `applyRoomEdit`), world build (`world.js`, `buildWorld`), artworks and pedestals (`artworks.js`), 3D input and picking (`controls.js`) and menus (`art-menu.js`), undo/redo (`history.js`, 10 steps, snapshots of layout + artworks + pedestals), top-down plan editor (`plan.js`, `drawPlan`), room panel, templates, layout export/import, quality levels.
+- State shape (`state` in `state.js`, the `S` of the docs): `{w: works[], a: artworks[], p: pedestals[], L: {rooms[], doors[]}, q: quality}`. Artworks and pedestals carry `rid` (the room they belong to) and move with their room when the room is edited.
 
 ## Hard rules
 1. No secrets in the repo, ever. Only the Supabase project URL and the `anon` key may be committed (public by design). Never ask for, store or use the `service_role` key. Deploy tokens go in GitHub Secrets.
