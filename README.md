@@ -9,6 +9,7 @@ Current state: a working app (`site/index.html` plus ES modules in `site/src/`) 
 |---|---|
 | Set everything up step by step (Hebrew) | `SETUP-he.md` |
 | Use the gallery: editing, sharing, messages (Hebrew, for the owner and viewers) | `GUIDE-he.md` |
+| See what is still open (Hebrew) | `TODO-he.md` |
 | Know what to build and in which order | `SPEC.md` |
 | Work on the code (Claude Code or a developer) | `CLAUDE.md`, `CONTRIBUTING.md` |
 | Understand how it works | `docs/ARCHITECTURE.md`, `docs/DATA-MODEL.md` |
