@@ -8,7 +8,10 @@
  * Phase 1b refactor proves it changed no behavior (docs/DECISIONS.md ADR-010).
  *
  * Owns: nothing; it only exposes. Must not: be used by app code.
- * Depends on: state.js, app.js, plan.js, room-panel.js, layout-io.js, panels.js, artworks.js.
+ * Depends on: state.js, app.js, plan.js, room-panel.js, layout-io.js, panels.js, artworks.js,
+ * work-view.js, sculpture-view.js, world.js.
+ * Phase 7 adds `openWV`, `WV` (the closer look at a sculpture) and `R3` (frames the renderer drew)
+ * for tests/sculpture.py.
  * Exposing these is not a security concern: the browser already holds all of this data, and
  * access control lives in the database (docs/SECURITY.md).
  */
@@ -19,7 +22,10 @@ import { applyTemplate, importFromText, showExport } from './layout-io.js';
 import { setQuality } from './panels.js';
 import { closePlan, openPlan, setTool, toScreenX, toScreenY } from './plan.js';
 import { renderRoomPanel, rotateSelectedRoom, scaleSelectedRoom } from './room-panel.js';
+import { sculptureViewInfo } from './sculpture-view.js';
 import { history, session, state } from './state.js';
+import { openWorkView } from './work-view.js';
+import { renderer } from './world.js';
 
 /**
  * Define the legacy globals on window.
@@ -35,6 +41,7 @@ export function installTestHooks() {
     pz: { get: () => session.player.z, set: (value) => (session.player.z = value) },
     yaw: { get: () => session.player.yaw, set: (value) => (session.player.yaw = value) },
     sel: { get: () => session.selectedRoomId, set: (value) => (session.selectedRoomId = value) },
+    R3: { get: () => renderer.info.render.frame },
   };
   /** @type {Record<string, (...args: any[]) => any>} */
   const functions = {
@@ -55,6 +62,8 @@ export function installTestHooks() {
     snap: snapshot,
     push: recordHistory,
     setQ: setQuality,
+    openWV: openWorkView,
+    WV: sculptureViewInfo,
   };
   for (const [name, descriptor] of Object.entries(properties)) {
     Object.defineProperty(window, name, { ...descriptor, configurable: true });

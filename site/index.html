@@ -486,8 +486,41 @@
         border-radius: 4px;
         box-shadow: 0 4px 30px #000;
       }
-      .wv-model {
-        font-size: 96px;
+      /* A sculpture (sculpture-view.js): the gallery's canvas rises above the gallery's buttons and
+         shows the sculpture; the overlay is see-through and keeps only its own buttons and caption. */
+      body.sculpture-open #c3 {
+        position: fixed;
+        inset: 0;
+        z-index: 19;
+      }
+      #work-view.wv-3d {
+        background: transparent;
+        justify-content: flex-end;
+      }
+      .wv-stage {
+        position: absolute;
+        inset: 0;
+        touch-action: none;
+        cursor: grab;
+      }
+      .wv-stage:active {
+        cursor: grabbing;
+      }
+      .wv-status {
+        position: absolute;
+        top: 50%;
+        pointer-events: none;
+      }
+      .wv-3d .wv-caption {
+        position: relative;
+        pointer-events: none;
+        text-shadow: 0 1px 4px #000;
+      }
+      .wv-reset {
+        position: absolute;
+        z-index: 1;
+        top: calc(env(safe-area-inset-top, 0px) + 8px);
+        right: 8px;
       }
       .wv-caption {
         display: flex;
@@ -501,6 +534,7 @@
       }
       .wv-close {
         position: absolute;
+        z-index: 1; /* above the sculpture's gesture area */
         top: calc(env(safe-area-inset-top, 0px) + 8px);
         left: 8px;
       }
