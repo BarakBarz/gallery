@@ -7,10 +7,11 @@
  * Owns: renderer, scene, camera, worldGroup (building), dynamicGroup (art and pedestals, filled by
  * artworks.js), the nail marker, the avatar, wallMeshes/floorMeshes (pick targets), collision boxes.
  * Must not: create UI or change saved state.
- * Depends on: global THREE (r128), state.js, layout.js, textures.js, dom.js.
+ * Depends on: global THREE (r128), state.js, layout.js, hang.js, textures.js, dom.js.
  */
 
 import { byId } from './dom.js';
+import { lintelFace, pillarFace, wallFace } from './hang.js';
 import {
   DEFAULT_PILLAR_SIZE_M,
   PLAYER_MARGIN_M,
@@ -359,7 +360,8 @@ export function buildWorld() {
       wallMaterial(segment.color),
       true,
     );
-    wall.userData = { k: 'wall', rid: segment.roomId };
+    // face: where a frame may hang on this piece (hang.js), read back by picking in controls.js.
+    wall.userData = { k: 'wall', rid: segment.roomId, face: wallFace(segment) };
     wallMeshes.push(wall);
     // Skirting board, a little thicker than the wall.
     addBox(
@@ -390,7 +392,7 @@ export function buildWorld() {
       wallMaterial(LINTEL_COLOR),
       true,
     );
-    lintel.userData = { k: 'wall' };
+    lintel.userData = { k: 'wall', face: lintelFace(opening, doorHeight) };
     wallMeshes.push(lintel);
     // Jambs on both sides and a header trim.
     [opening.from + 0.05, opening.to - 0.05].forEach((at) =>
@@ -458,7 +460,7 @@ export function buildWorld() {
     if (room.pil && room.pil.on) {
       const side = room.pil.s || DEFAULT_PILLAR_SIZE_M;
       const pillar = addBox(side, room.h, side, cx, room.h / 2, cz, wallMaterial(room.wall), true);
-      pillar.userData = { k: 'wall', rid: room.id, pl: 1 };
+      pillar.userData = { k: 'wall', rid: room.id, pl: 1, face: pillarFace(cx, cz, side, room.h) };
       wallMeshes.push(pillar);
       addBox(side + 0.08, 0.14, side + 0.08, cx, 0.07, cz, trimMaterial);
     }

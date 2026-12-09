@@ -11,7 +11,7 @@
  * setting stays on this device; in local-only mode everything works as before.
  */
 
-import { save } from './app.js';
+import { cancelArtworkMove, save } from './app.js';
 import { rebuildArtworks } from './artworks.js';
 import {
   deleteCloudWork,
@@ -237,7 +237,10 @@ export function initSettingsPanel() {
   imageInput.addEventListener('change', () => uploadFiles(imageInput, 'i'));
   modelInput.addEventListener('change', () => uploadFiles(modelInput, 'g'));
   const editToggle = /** @type {HTMLInputElement} */ (byId('ed'));
-  editToggle.addEventListener('change', () => (session.editEnabled = editToggle.checked));
+  editToggle.addEventListener('change', () => {
+    session.editEnabled = editToggle.checked;
+    if (!session.editEnabled) cancelArtworkMove();
+  });
   const qualitySelect = /** @type {HTMLSelectElement} */ (byId('qs'));
   qualitySelect.addEventListener('change', () => setQuality(qualitySelect.value));
   byId('sp-close').addEventListener('click', closePanels);

@@ -247,6 +247,15 @@ async def main():
         await guest.mouse.up()
         check("viewer: no menu and no nail on a long press or click",
               not await visible(guest, "#mp") and await guest.evaluate("()=>document.getElementById('work-view').hidden"))
+        # Phase 6: the move and resize actions of the artwork menu never reach a viewer, even by a right click.
+        await guest.evaluate(FACE_ART)
+        await guest.wait_for_timeout(400)
+        await guest.mouse.click(PHONE["width"] / 2, PHONE["height"] / 2, button="right")
+        await guest.wait_for_timeout(300)
+        body = await guest.evaluate("()=>document.body.innerText")
+        check("viewer: no move or resize option on a work", "הזז יצירה" not in body and not await visible(guest, "#mp"))
+        if not await guest.evaluate("()=>document.getElementById('work-view').hidden"):
+            await guest.click(".wv-close")
 
         # Settings: only quality and sign-out.
         await guest.click("#settings-open")

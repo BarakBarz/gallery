@@ -6,14 +6,15 @@
  *
  * Owns: keys held, the look drag, the joystick vector, picking, the nail position, the view toggle.
  * Must not: change saved state directly (menus in art-menu.js do).
- * Depends on: global THREE, state.js, world.js, artworks.js (streaming), art-menu.js, room-panel.js,
+ * Depends on: global THREE, state.js, app.js, world.js, artworks.js (streaming), art-menu.js, room-panel.js,
  * work-view.js, dom.js.
  *
  * Viewer mode (`session.readOnly`): no nail and no menus; tapping or long-pressing a work opens it
  * larger (work-view.js). The same tap opens it for the admin when editing is off.
  */
 
-import { openMenu, placeCarriedPedestal } from './art-menu.js';
+import { cancelArtworkMove } from './app.js';
+import { openMenu, placeCarriedArtwork, placeCarriedPedestal } from './art-menu.js';
 import { updateStreaming } from './artworks.js';
 import { IS_COARSE_POINTER, byId } from './dom.js';
 import { deleteSelectedRoom } from './room-panel.js';
@@ -82,6 +83,7 @@ function pickAt(sx, sy) {
     id: data.id,
     roomId: data.rid,
     onPillar: !!data.pl,
+    face: data.face,
     point: hit.point.clone(),
     normal: hit.face.normal.clone().transformDirection(hit.object.matrixWorld),
   };
@@ -100,6 +102,7 @@ function showNail() {
 
 /**
  * Handle a tap or a menu request at a screen point. A carried pedestal is placed on floor taps.
+ * A carried artwork is hung on wall taps and put back on floor taps; other taps leave it lifted.
  * In edit mode a tap sets the nail and opens the menu for art and pedestals. With editing off a
  * tap on a work opens it larger; a viewer gets only that, whatever the gesture.
  *
@@ -117,6 +120,11 @@ function tapAt(sx, sy, wantsMenu) {
   }
   if (!wantsMenu && !session.editEnabled && onWork) {
     openWorkView(/** @type {'art'|'ped'} */ (hit.kind), String(hit.id));
+    return;
+  }
+  if (session.carriedArtworkId && session.editEnabled && !wantsMenu) {
+    if (hit && hit.kind === 'wall') placeCarriedArtwork(hit);
+    else if (hit && hit.kind === 'floor') cancelArtworkMove();
     return;
   }
   if (session.carriedPedestalId && session.editEnabled && hit && hit.kind === 'floor') {
@@ -167,6 +175,7 @@ export function initControls(historyActions) {
       return;
     }
     if (event.key === 'Shift') session.planDirty = true;
+    if (event.key === 'Escape' && cancelArtworkMove()) return;
     if (session.mode === 'plan' && (event.key === 'Delete' || event.key === 'Backspace') && session.selectedRoomId) {
       deleteSelectedRoom();
       return;
@@ -285,7 +294,7 @@ export function initControls(historyActions) {
       : 'WASD לתנועה · גרור להסתכלות · קליק = מסמר · קליק ימני = תפריט';
   }
   setTimeout(() => {
-    if (!session.carriedPedestalId) help.style.opacity = '0';
+    if (!session.carriedPedestalId && !session.carriedArtworkId) help.style.opacity = '0';
   }, 9000);
 }
 

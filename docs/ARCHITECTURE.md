@@ -1,6 +1,6 @@
 # Architecture
 
-Status: describes the code after Phase 5 (ES modules under `site/src/`, sign-in gate in front of the app when a backend is configured, the admin's gallery stored in Supabase, invite links, a read-only viewer mode, error and quota messages, and the keep-alive workflow). Update this file in the same commit as any change that affects it.
+Status: describes the code after Phase 6 (ES modules under `site/src/`, sign-in gate in front of the app when a backend is configured, the admin's gallery stored in Supabase, invite links, a read-only viewer mode, error and quota messages, the keep-alive workflow, and moving hung art). Update this file in the same commit as any change that affects it.
 
 ## 1. Overview
 
@@ -48,6 +48,15 @@ Artworks, pedestals and doors carry `rid`, the id of their room. When a room's r
 - Doors keep their side and fraction `t`; rotation remaps the side (T→R→B→L→T) and flips `t` when the edge direction reverses.
 
 `applyRoomEdit` always starts from a snapshot, so dragging recomputes from the drag-start state and never accumulates error. Snapping (`snapValue`, `snapSpan`), drag rectangles (`draggedRect`), scale and rotate rectangles, and new door placement (`makeDoor`) live in the same pure module.
+
+### Hanging and moving art on walls (`hang.js`, Phase 6)
+Where a frame goes is decided by one pure function, `placeOnWall(point, normal, face, height, ratio)`, used both for hanging a new work and for moving a hung one, so the two always follow the same rules:
+- The frame is centered on the tap point, then moved the least needed so the whole frame (image, mat and molding, `frameOuterSize`) stays on the tapped face, and the image stays at least 0.4 m above the floor and 0.3 m below the top of the face (`clampHangHeight`). A frame wider than its face is centered on it.
+- The center sits 0.03 m off the face along its normal (`ART_WALL_OFFSET_M`, against z-fighting). The normal is rounded to one axis (`axisNormal`).
+- The face is a box stored on each wall mesh by `buildWorld` (`userData.face`) and handed back by picking (`PickHit.face`): a wall piece without the 0.1 m at each end where a corner wall or a door jamb stands (`wallFace`), the wall above an opening from the door top up (`lintelFace`), or the four sides of a pillar (`pillarFace`). Change these together with the meshes in `world.js`.
+- `rid` is the tapped wall's room (for a lintel, the room around the frame); `pl` is 1 on a pillar.
+
+**Moving** (`art-menu.js`): "✋ הזז יצירה" sets `session.carriedArtworkId`. The artwork stays in `state.a` at its old place, drawn see-through, without shadow and not pickable (so a tap on it reaches the wall behind). A wall tap calls `placeCarriedArtwork`, which changes only `p`, `n`, `rid` and `pl` (one undo step, then `save()`). A floor tap, Escape, "↩ החזר למקומו", opening the plan, turning edit mode off, or undo/redo cancel it through `cancelArtworkMove` in `app.js`; since nothing was changed, cancelling saves nothing and adds no undo step. **Resizing** sets `h` to one of the three hang sizes and keeps the place; only the height is clamped again (`resizedPosition`). Viewers never get the menu (section 8b).
 
 ## 5. Undo and redo
 
@@ -110,6 +119,7 @@ Only with a backend configured. SPEC.md section 3 is the flow; this is where eac
 | `cloud-rules.js` | pure | upload limits, image sizes, `objectPath`, row mapping (`workFromRow`, `workToRow`, `galleryColumns`), `firstVisitBytes`, `chooseStart`, `createSaveQueue` |
 | `layout.js` | pure | templates, `computeGeometry`, `doorPosition`, `wallExtent`, `computeCollisionBoxes`, `isWalkable`, `roomIdAt`, `roomIdsWithin`, `validateLayoutImport` |
 | `edit.js` | pure | `applyRoomEdit`, `mapAxis`, snapping, `draggedRect`, `scaledRect`, `rotatedRect`, `makeDoor` |
+| `hang.js` | pure | where a frame hangs: `placeOnWall`, `wallFace`, `lintelFace`, `pillarFace`, `frameOuterSize`, `resizedPosition` |
 | `history.js` | pure | undo/redo stacks and snapshots |
 | `state.js` | no DOM | typedefs for every data shape, the shared `state` (saved), `session` (runtime) and `history` objects, `createDefaultState`, `migrateSavedState` |
 | `storage/local.js` | browser | IndexedDB `gal` adapter: `loadState`, `saveState`; the cloud's offline copy in `gal-cloud` |
@@ -125,10 +135,10 @@ Only with a backend configured. SPEC.md section 3 is the flow; this is where eac
 | `textures.js` | Three.js | procedural floor, shadow and glow textures |
 | `world.js` | Three.js | renderer, scene, camera, lights, building meshes, collision boxes, `canStand`, quality |
 | `artworks.js` | Three.js | frames, labels, pedestals, GLB models, loading by distance (`updateStreaming`) |
-| `app.js` | glue | `save`, `snapshot`, `recordHistory`, `commitPlanEdit`, `finishGalleryEdit`, `afterChange`, `undo`, `redo` |
+| `app.js` | glue | `save`, `snapshot`, `recordHistory`, `commitPlanEdit`, `finishGalleryEdit`, `cancelArtworkMove`, `afterChange`, `undo`, `redo` |
 | `cloud-sync.js` | glue / UI | cloud start (admin, or read-only for a viewer), save queue and `#sync` mark, conflicts, upload / rename / delete in the cloud, the `#cloud` settings section, migration |
 | `panels.js` | UI | menu panel `#mp`, settings panel `#sp`, works list, upload, quality |
-| `art-menu.js` | UI | the 3D context menu: hang, pedestals, model sliders |
+| `art-menu.js` | UI | the 3D context menu: hang, move and resize art, pedestals, model sliders |
 | `room-panel.js` | UI | room properties panel `#pp` and room-level edits |
 | `layout-io.js` | UI | templates menu, export and import |
 | `plan.js` | UI | plan canvas, view, gestures, door tool, `drawPlan` |

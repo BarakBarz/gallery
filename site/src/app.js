@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * @file Cross-cutting actions that keep the screen, history and storage in step after a change:
- * save, record history, commit a plan edit, finish a 3D edit, undo and redo.
+ * save, record history, commit a plan edit, finish a 3D edit, cancel moving an artwork, undo and redo.
  *
  * Owns: the order of "after a change" steps. Every module that changes state calls one of these
  * instead of repeating the steps.
@@ -127,6 +127,32 @@ export function finishGalleryEdit() {
 }
 
 /**
+ * Hide the help line (#h) used while a pedestal or artwork is carried.
+ *
+ * @returns {void}
+ */
+function hideCarryHint() {
+  const hint = document.getElementById('h');
+  if (hint) hint.style.opacity = '0';
+}
+
+/**
+ * Cancel moving an artwork (Phase 6): it was never taken out of `state.a`, so it just shows
+ * fully again where it hung. Nothing is saved and no undo step is made. Called on "↩", Escape,
+ * a floor tap, opening the plan and turning edit mode off.
+ *
+ * @returns {boolean} True when an artwork was being moved.
+ * Side effects: rebuilds the artworks in the scene, hides the help line.
+ */
+export function cancelArtworkMove() {
+  if (!session.carriedArtworkId) return false;
+  session.carriedArtworkId = null;
+  hideCarryHint();
+  rebuildArtworks();
+  return true;
+}
+
+/**
  * Put a snapshot back into the state and refresh.
  *
  * @param {string} snap JSON snapshot.
@@ -138,6 +164,8 @@ function restoreSnapshot(snap) {
   state.a = data.a;
   state.p = data.p;
   session.carriedPedestalId = null;
+  session.carriedArtworkId = null;
+  hideCarryHint();
   session.cursor = null;
   nailMarker.visible = false;
   if (session.selectedRoomId && !state.L.rooms.some((room) => room.id === session.selectedRoomId)) {

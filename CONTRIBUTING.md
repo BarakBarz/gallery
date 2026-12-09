@@ -17,6 +17,7 @@ npm run typecheck                       # JSDoc types, strict
 npm test                                # unit tests (node --test, tests/unit/)
 npm run serve &                         # static server on port 8080
 python3 tests/smoke.py http://localhost:8080/    # browser smoke test (always local-only mode)
+python3 tests/move.py http://localhost:8080/     # moving and resizing a hung artwork on a phone-sized touch screen
 python3 tests/gate.py http://localhost:8080/     # sign-in screens and invite links against a fake Supabase
 python3 tests/cloud.py http://localhost:8080/    # cloud storage, sync, migration against a fake Supabase (needs pillow)
 python3 tests/viewer.py http://localhost:8080/   # Share screen, invite links, viewer mode on a phone, against a fake Supabase
