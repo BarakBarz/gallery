@@ -9,7 +9,7 @@
   - **שירותים ש-Supabase ממליצים עליהם:** Resend, AWS SES, Postmark, SendGrid, ZeptoMail, Brevo.
   - **איפה מגדירים:** ב-Supabase: Authentication, SMTP Settings (פרטי השרת, משתמש, סיסמה וכתובת שולח).
   - **לבדוק לפני שבוחרים שירות:** כמה מיילים בחינם ביום ובחודש, והאם צריך דומיין משלך.
-- [ ] **מסך ההסכמה של Google במצב In production.** אחרת רק בודקים רשומים נכנסים עם Google.
+- [x] **מסך ההסכמה של Google במצב In production.** אחרת רק בודקים רשומים נכנסים עם Google. בעל הגלריה בדק ב-9 בדצמבר 2026: Publishing status הוא In production.
 
 ## בדיקות שוטפות
 - [ ] **בערך ב-16 בדצמבר 2026:** לוודא ב-Supabase שהפרויקט לא הושהה, ושבלשונית Actions הפעולה Keep Supabase awake רצה בהצלחה כל שלושה ימים.
