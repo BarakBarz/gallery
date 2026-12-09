@@ -45,8 +45,9 @@ async def main():
                 await r.fulfill(body="window.GALLERY_CONFIG={supabaseUrl:'',supabaseAnonKey:''};", content_type="application/javascript")
             elif "three.min.js" in u:
                 await r.fulfill(path=TH + "/build/three.min.js", content_type="application/javascript")
-            elif "GLTFLoader" in u:
-                await r.fulfill(path=TH + "/examples/js/loaders/GLTFLoader.js", content_type="application/javascript")
+            elif "three@0.128.0/examples/" in u:
+                # GLTFLoader and the Draco and Meshopt decoders, served from node_modules.
+                await r.fulfill(path=TH + "/" + u.split("three@0.128.0/", 1)[1])
             else:
                 await r.continue_()
 

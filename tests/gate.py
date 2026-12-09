@@ -144,8 +144,9 @@ async def main():
                                     headers={"access-control-allow-origin": "*"})
                 elif "three.min.js" in u:
                     await r.fulfill(path=str(NODE / "three/build/three.min.js"), content_type="application/javascript")
-                elif "GLTFLoader" in u:
-                    await r.fulfill(path=str(NODE / "three/examples/js/loaders/GLTFLoader.js"), content_type="application/javascript")
+                elif "three@0.128.0/examples/" in u:
+                    # GLTFLoader and the Draco and Meshopt decoders, served from node_modules.
+                    await r.fulfill(path=str(NODE / "three" / u.split("three@0.128.0/", 1)[1]))
                 else:
                     await r.continue_()
 

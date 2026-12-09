@@ -10,6 +10,7 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 - Browser test `tests/sculpture.py` (phone-sized touch screen as a viewer, and desktop with the mouse) and unit tests for the turning and zoom rules.
 
 ### Fixed
+- Compressed sculpture files now show in the gallery. Scans and models made from a photo are often saved compressed (Draco or Meshopt); they opened in other online viewers but left the pedestal empty here. The app now loads the decoders for both.
 - A tap on the sculpture itself, not only on its pedestal, now opens it (and in edit mode, the pedestal's menu).
 
 - Moving a hung painting (Phase 6). In edit mode, a long press or right click on a painting now offers "✋ הזז יצירה": the painting turns see-through and the next tap on a wall or pillar hangs it there, in any room, with the same size and label. A tap on the floor, Escape, "↩ החזר למקומו", or opening the building editor puts it back. The same menu changes its size (small, medium, large) without moving it. Each move or resize is one undo step and is saved like every other change. Viewers do not see these options.

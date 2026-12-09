@@ -6,7 +6,7 @@
  * Owns: everything in world.dynamicGroup, the image texture cache and the parsed-model cache,
  * and what is loaded where the visitor walks (`updateStreaming`).
  * Must not: change saved state (except reading it) or build walls.
- * Depends on: global THREE and THREE.GLTFLoader, state.js, world.js, textures.js, layout.js, hang.js, media.js.
+ * Depends on: global THREE, THREE.GLTFLoader, THREE.DRACOLoader and MeshoptDecoder (optional), state.js, world.js, textures.js, layout.js, hang.js, media.js.
  *
  * Loading by distance: sculptures (GLB scans, about 5 MB each) are downloaded and parsed only
  * for rooms within LOAD_DISTANCE_M of the visitor, and freed again beyond KEEP_DISTANCE_M. Images
@@ -334,6 +334,33 @@ function addArtwork(art) {
   dynamicGroup.add(group);
 }
 
+/** Where the Draco decoder (JS and WASM) is fetched from; same three.js version as the loader. */
+const DRACO_DECODER_PATH = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/';
+
+/** @type {any} Shared GLTFLoader, made on first use. */
+let sharedGltfLoader = null;
+
+/**
+ * The GLTFLoader, set up for compressed files. Scans and AI-made models (photo to 3D) are often
+ * Draco or Meshopt compressed; without a decoder r128 rejects them and the pedestal stays empty.
+ * One loader is shared so the Draco worker and its WASM download are made only once.
+ *
+ * @returns {any} THREE.GLTFLoader instance.
+ */
+function gltfLoader() {
+  if (sharedGltfLoader) return sharedGltfLoader;
+  sharedGltfLoader = new THREE.GLTFLoader();
+  // The decoder scripts are optional: if the CDN failed, plain files still load.
+  if (THREE.DRACOLoader) {
+    const draco = new THREE.DRACOLoader();
+    draco.setDecoderPath(DRACO_DECODER_PATH);
+    sharedGltfLoader.setDRACOLoader(draco);
+  }
+  const meshopt = /** @type {any} */ (window).MeshoptDecoder;
+  if (meshopt) sharedGltfLoader.setMeshoptDecoder(meshopt);
+  return sharedGltfLoader;
+}
+
 /**
  * Parse GLB bytes. The model is scaled to fit a 1 m cube and centered in a wrapper group.
  * Also used by the closer look (sculpture-view.js) for a model not loaded in the gallery.
@@ -343,7 +370,7 @@ function addArtwork(art) {
  */
 export function parseModel(bytes) {
   return new Promise((resolve, reject) => {
-    new THREE.GLTFLoader().parse(
+    gltfLoader().parse(
       bytes,
       '',
       (/** @type {any} */ gltf) => {
