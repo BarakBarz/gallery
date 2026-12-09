@@ -12,7 +12,7 @@
  * In viewer mode (`session.readOnly`) it is a read-only map: pan, zoom, dots and tooltips only.
  */
 
-import { commitPlanEdit, recordHistory, save, snapshot } from './app.js';
+import { cancelArtworkMove, commitPlanEdit, recordHistory, save, snapshot } from './app.js';
 import { rebuildArtworks } from './artworks.js';
 import { IS_COARSE_POINTER, byId } from './dom.js';
 import { EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, applyRoomEdit, draggedRect, makeDoor } from './edit.js';
@@ -157,11 +157,12 @@ export function fitView() {
 }
 
 /**
- * Switch to the plan editor.
+ * Switch to the plan editor. An artwork being moved is put back first.
  *
  * @returns {void}
  */
 export function openPlan() {
+  cancelArtworkMove(); // leaving the gallery view puts a lifted artwork back
   session.mode = 'plan';
   closePanels();
   document.body.classList.add('pm');

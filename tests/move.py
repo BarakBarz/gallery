@@ -1,0 +1,229 @@
+"""Browser test for moving and resizing a hung artwork (SPEC.md Phase 6), local-only mode.
+
+Same setup and arguments as smoke.py:
+    npm run serve &
+    python3 tests/move.py http://localhost:8080/
+Runs on a phone-sized touch screen: long presses are real touch events (through the Chrome
+DevTools protocol), so the 550 ms long-press timer of controls.js is what opens the menu.
+Screenshots land in tests/out/move_*.png. Exits non-zero on any failed check or console error.
+The viewer side (no move option for a viewer) is checked in viewer.py, which signs in as one.
+"""
+import asyncio, os, sys, json, math
+from pathlib import Path
+from playwright.async_api import async_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+TARGET = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080/"
+TH = os.environ.get("THREE_DIR", str(ROOT / "node_modules" / "three"))
+OUT = ROOT / "tests" / "out"
+OUT.mkdir(exist_ok=True)
+PHONE = {"width": 390, "height": 844}
+CENTER = (PHONE["width"] / 2, PHONE["height"] / 2)
+FLOOR = (PHONE["width"] / 2, PHONE["height"] - 60)
+fails = []
+
+
+def check(name, cond, info=""):
+    print(("PASS " if cond else "FAIL ") + name, info)
+    if not cond:
+        fails.append(name)
+
+
+def near(a, b, tol=0.02):
+    return all(abs(x - y) < tol for x, y in zip(a, b))
+
+
+async def main():
+    async with async_playwright() as p:
+        kw = dict(args=["--no-sandbox", "--use-gl=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist", "--use-angle=swiftshader"])
+        if os.environ.get("CHROME"):
+            kw["executable_path"] = os.environ["CHROME"]
+        b = await p.chromium.launch(**kw)
+        ctx = await b.new_context(viewport=PHONE, has_touch=True, is_mobile=True)
+        pg = await ctx.new_page()
+        cdp = await ctx.new_cdp_session(pg)
+        errs = []
+        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+
+        async def route(r):
+            u = r.request.url
+            if u.endswith("/config.js"):
+                await r.fulfill(body="window.GALLERY_CONFIG={supabaseUrl:'',supabaseAnonKey:''};", content_type="application/javascript")
+            elif "three.min.js" in u:
+                await r.fulfill(path=TH + "/build/three.min.js", content_type="application/javascript")
+            elif "GLTFLoader" in u:
+                await r.fulfill(path=TH + "/examples/js/loaders/GLTFLoader.js", content_type="application/javascript")
+            else:
+                await r.continue_()
+
+        await pg.route("**/*", route)
+        await pg.goto(TARGET)
+        await pg.wait_for_timeout(1500)
+        ev = pg.evaluate
+
+        async def long_press(x, y):
+            await cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+            await pg.wait_for_timeout(750)
+            await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            await pg.wait_for_timeout(200)
+
+        async def tap(x, y):
+            await pg.touchscreen.tap(x, y)
+            await pg.wait_for_timeout(250)
+
+        async def stand(x, z, yaw):
+            await ev(f"()=>{{px={x};pz={z};yaw={yaw}}}")
+            await pg.wait_for_timeout(300)
+
+        async def menu_text():
+            return await ev("()=>document.getElementById('mp').classList.contains('on')?document.getElementById('mp').innerText:''")
+
+        async def click_menu(label):
+            await pg.locator("#mp button", has_text=label).first.tap()
+            await pg.wait_for_timeout(250)
+
+        art = "()=>JSON.parse(JSON.stringify(S.a.find(a=>a.id==='a1')))"
+        carried = "()=>!!document.getElementById('h').textContent.includes('הקש על קיר') && document.getElementById('h').style.opacity==='1'"
+
+        # One painting on the left wall of room 1 (x 0..20, z -5..5, pillar at the center).
+        await ev("""()=>{const c=document.createElement('canvas');c.width=390;c.height=300;const g=c.getContext('2d');
+          g.fillStyle='#2a6f97';g.fillRect(0,0,390,300);g.fillStyle='#ffd166';g.beginPath();g.arc(195,150,80,0,7);g.fill();
+          S.w.push({id:'w1',n:'ים',y:'2025',t:'i',r:1.3,d:c.toDataURL('image/jpeg')});
+          S.a.push({id:'a1',w:'w1',p:[0.13,1.7,0],n:[1,0,0],h:1,rid:S.L.rooms[0].id,pl:0});
+          rebuild();}""")
+        original = await ev(art)
+        rooms = await ev("()=>S.L.rooms.map(r=>r.id)")
+
+        # Face the painting and long-press it: the menu offers moving and the three sizes.
+        await stand(4, 0, math.pi / 2)
+        await long_press(*CENTER)
+        text = await menu_text()
+        check("menu offers moving", "הזז יצירה" in text, text)
+        check("menu offers the three sizes", all(s in text for s in ("קטן", "בינוני", "גדול")), text)
+
+        # Lift, then cancel by tapping the floor.
+        await click_menu("הזז יצירה")
+        check("lifted: help line asks for a wall tap", await ev(carried))
+        check("lifted: menu closed", not await menu_text())
+        check("lifted: artwork still in its place", await ev(art) == original)
+        await pg.screenshot(path=str(OUT / "move_lifted_phone.png"))
+        undo_before = await ev("()=>HU.length")
+        await tap(*FLOOR)
+        check("floor tap puts it back unchanged", await ev(art) == original and not await ev(carried))
+        check("cancel makes no undo step", await ev("()=>HU.length") == undo_before)
+
+        # Lift, then cancel with Escape.
+        await long_press(*CENTER)
+        await click_menu("הזז יצירה")
+        await pg.keyboard.press("Escape")
+        check("Escape puts it back", await ev(art) == original and not await ev(carried))
+
+        # Lift, then cancel from the menu ("↩ החזר למקומו").
+        await long_press(*CENTER)
+        await click_menu("הזז יצירה")
+        await long_press(*CENTER)
+        text = await menu_text()
+        check("menu while lifted offers putting it back", "החזר למקומו" in text, text)
+        await click_menu("החזר למקומו")
+        check("menu button puts it back", await ev(art) == original and not await ev(carried))
+
+        # Lift, then leave the gallery view.
+        await long_press(*CENTER)
+        await click_menu("הזז יצירה")
+        await ev("()=>openPlan()")
+        await pg.wait_for_timeout(200)
+        await ev("()=>closePlan()")
+        await pg.wait_for_timeout(300)
+        check("opening the plan puts it back", await ev(art) == original and not await ev(carried))
+
+        # Move it to the right wall of room 2 (x = 46), walking there while it is lifted.
+        await stand(4, 0, math.pi / 2)
+        await long_press(*CENTER)
+        await click_menu("הזז יצירה")
+        await stand(40, 1, -math.pi / 2)
+        await tap(*CENTER)
+        moved = await ev(art)
+        check("moved: on the right wall of room 2", near(moved["p"], [45.9 - 0.03, 1.6, 1]), moved["p"])
+        check("moved: faces into room 2", near(moved["n"], [-1, 0, 0], 1e-9), moved["n"])
+        check("moved: belongs to room 2", moved["rid"] == rooms[2], moved["rid"])
+        check("moved: same id, work, size, not on a pillar",
+              moved["id"] == "a1" and moved["w"] == "w1" and moved["h"] == 1 and moved["pl"] == 0, moved)
+        check("moved: one undo step", await ev("()=>HU.length") == undo_before + 1)
+        check("moved: help line hidden", not await ev(carried))
+        await pg.wait_for_timeout(300)
+        await pg.screenshot(path=str(OUT / "move_room2_phone.png"))
+
+        # Undo puts it back on room 1's wall; redo moves it again.
+        await ev("()=>undo()")
+        check("undo puts it back where it hung", await ev(art) == original, await ev(art))
+        await ev("()=>redo()")
+        check("redo moves it again", await ev(art) == moved)
+
+        # Saved: a reload shows it in its new place (undo history is per visit, so it starts empty).
+        await pg.wait_for_timeout(500)
+        await pg.reload()
+        await pg.wait_for_function("()=>window.S && S.a.some(a=>a.id==='a1')", timeout=15000)
+        await pg.wait_for_timeout(800)
+        check("moved: kept after reload", await ev(art) == moved)
+
+        # Back to room 1's wall for the next checks.
+        await stand(40, 1, -math.pi / 2)
+        await long_press(*CENTER)
+        await click_menu("הזז יצירה")
+        await stand(4, 0, math.pi / 2)
+        await tap(*CENTER)
+        check("moved back to room 1", (await ev(art))["rid"] == rooms[0] and near((await ev(art))["p"], [0.13, 1.6, 0]))
+
+        # Move it onto the pillar of room 1 (2 m square at x 10, z 0): its west face is at x = 9.
+        await stand(4, 0, math.pi / 2)
+        await long_press(*CENTER)
+        await click_menu("הזז יצירה")
+        await stand(5, 0.3, -math.pi / 2)
+        await tap(*CENTER)
+        pillar = await ev(art)
+        half = (1.3 + 2 * (0.07 + 0.035)) / 2  # half the outer frame width of this 1 m high, 1.3 wide image
+        # The tap was at z = 0.3, but a 1.51 m frame only fits on the 2 m face up to z = 1 - half.
+        check("pillar: hung on the west face, kept on it", near(pillar["p"], [9 - 0.03, 1.6, 1 - half]) and near(pillar["n"], [-1, 0, 0], 1e-9), pillar)
+        check("pillar: marked as on a pillar, room 1", pillar["pl"] == 1 and pillar["rid"] == rooms[0], pillar)
+
+        # A tap near a corner keeps the whole frame on the wall: room 1's top wall (z = -5) near x = 0.
+        await long_press(*CENTER)
+        await click_menu("הזז יצירה")
+        await stand(0.6, -2, 0)
+        await tap(PHONE["width"] / 2 - 80, CENTER[1])  # a little left of straight ahead: about x = 0.2
+        corner = await ev(art)
+        check("corner: frame kept clear of the side wall", corner["n"] == [0, 0, 1] and corner["p"][0] >= 0.1 + half - 1e-6, corner)
+
+        # Resize without moving: one undo step, same wall position.
+        undo_before = await ev("()=>HU.length")
+        await stand(corner["p"][0], -2, 0)
+        await long_press(*CENTER)
+        text = await menu_text()
+        check("resize: menu open on the artwork", "הזז יצירה" in text, text)
+        await click_menu("גדול")
+        big = await ev(art)
+        check("resize: size 1.6 m", big["h"] == 1.6, big["h"])
+        check("resize: same place on the wall", near([big["p"][0], big["p"][2]], [corner["p"][0], corner["p"][2]], 1e-9) and big["n"] == corner["n"])
+        check("resize: height kept below the ceiling", big["p"][1] <= 4 - 0.8 - 0.3 + 1e-9, big["p"][1])
+        check("resize: one undo step", await ev("()=>HU.length") == undo_before + 1)
+        check("resize: menu stays open with the new size", "גדול" in await menu_text())
+        await pg.screenshot(path=str(OUT / "move_resized_phone.png"))
+        await ev("()=>undo()")
+        check("resize: undo restores the size", (await ev(art))["h"] == 1)
+
+        # Edit mode off: a long press gives no move option.
+        await ev("()=>{const e=document.getElementById('ed');e.checked=false;e.dispatchEvent(new Event('change'))}")
+        await long_press(*CENTER)
+        check("edit mode off: no move option", "הזז יצירה" not in await menu_text())
+        await ev("()=>{const e=document.getElementById('ed');e.checked=true;e.dispatchEvent(new Event('change'))}")
+
+        check("no console errors", not errs, json.dumps(errs, ensure_ascii=False))
+        await b.close()
+
+
+asyncio.run(main())
+if fails:
+    print("FAILED:", fails)
+    sys.exit(1)
+print("ALL PASSED")

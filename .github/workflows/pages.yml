@@ -119,6 +119,9 @@ jobs:
           python3 -m http.server -d site 8080 &
           sleep 1
           python3 tests/smoke.py http://localhost:8080/
+      - name: Move and resize a hung artwork test (local-only mode, phone-sized touch screen)
+        if: needs.reuse.outputs.docs_only != 'true'
+        run: python3 tests/move.py http://localhost:8080/
       - name: Sign-in gate test (fake Supabase, no real project touched)
         if: needs.reuse.outputs.docs_only != 'true'
         run: python3 tests/gate.py http://localhost:8080/

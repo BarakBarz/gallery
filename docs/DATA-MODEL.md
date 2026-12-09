@@ -57,6 +57,7 @@ A cloud work never has `d`; a local work never has `path`. Code that shows a wor
 - `n`: unit normal of the wall it hangs on (pointing into the room).
 - `h`: image height in meters (0.6, 1.0 or 1.6 from the menu).
 - `rid`: id of the room it moves with. `pl: 1` means it hangs on that room's pillar.
+- Moving or resizing a hung work (Phase 6) changes only `p`, `n`, `rid`, `pl` or `h`; `id` and `w` stay. No new field: older saves and the cloud row load unchanged. Works hung before Phase 6 may stick out past a wall end; they stay where they are until moved (the rule that keeps a new frame on its wall is in `hang.js`, docs/ARCHITECTURE.md section 4).
 
 ## Pedestal
 

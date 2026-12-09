@@ -1,23 +1,26 @@
 // @ts-check
 /**
  * @file The 3D context menu: what happens after tapping a wall, floor, artwork or pedestal.
- * Hang a work at the nail, add, lift, place or remove a pedestal, choose its model and adjust
- * the model's rotation, scale and the pedestal height.
+ * Hang a work at the nail, move or resize a hung work, add, lift, place or remove a pedestal,
+ * choose its model and adjust the model's rotation, scale and the pedestal height.
  *
- * Owns: hanging and pedestal actions, the hint line (#h) while a pedestal is carried.
+ * Owns: hanging and pedestal actions, the hint line (#h) while a pedestal or artwork is carried.
+ * The placement math lives in hang.js (pure, unit tested).
  * Must not: edit rooms (room-panel.js) or know about pointer input (controls.js).
- * Depends on: state.js, app.js, panels.js, artworks.js, world.js, layout.js, dom.js, util.js.
+ * Depends on: state.js, app.js, panels.js, artworks.js, world.js, layout.js, hang.js, dom.js, util.js.
  */
 
-import { finishGalleryEdit, recordHistory, save, snapshot } from './app.js';
+import { cancelArtworkMove, finishGalleryEdit, recordHistory, save, snapshot } from './app.js';
 import { DEFAULT_PEDESTAL_HEIGHT_M, applyModelTransform, rebuildArtworks, rebuildPedestal } from './artworks.js';
 import { button, byId, el } from './dom.js';
+import { placeOnWall, resizedPosition } from './hang.js';
 import { DEFAULT_CEILING_M, roomIdAt } from './layout.js';
 import { closePanels, showPanel, thumbnailImage } from './panels.js';
 import { session, state } from './state.js';
 import { makeId } from './util.js';
 import { canStand, nailMarker } from './world.js';
 
+/** @typedef {import('./state.js').Artwork} Artwork */
 /** @typedef {import('./state.js').Pedestal} Pedestal */
 /** @typedef {import('./state.js').PickHit} PickHit */
 
@@ -27,8 +30,8 @@ const HANG_SIZES = /** @type {Array<[number, string]>} */ ([
   [1, 'בינוני'],
   [1.6, 'גדול'],
 ]);
-/** Distance of a hung artwork from the wall surface, meters. Avoids z-fighting with the wall. */
-const ART_WALL_OFFSET_M = 0.03;
+/** Help line while an artwork is carried. */
+const MOVE_HINT = 'הקש על קיר כדי לתלות כאן. ↩ לביטול';
 /** Which slider changed: rotation axes 0-2 are indexes into Pedestal.r. */
 const SLIDER_SCALE = 3;
 const SLIDER_PEDESTAL_HEIGHT = 4;
@@ -104,6 +107,23 @@ function modelControls(pedestal) {
 }
 
 /**
+ * A row of the three hang sizes, the current one highlighted.
+ *
+ * @param {number} current Height now chosen, meters.
+ * @param {(height: number) => void} onPick Called with the chosen height.
+ * @returns {HTMLElement} Paragraph with the buttons.
+ */
+function sizeButtons(current, onPick) {
+  /** @type {Array<Node|string>} */
+  const row = ['גודל: '];
+  HANG_SIZES.forEach(([height, label], i) => {
+    if (i) row.push(' ');
+    row.push(button(label, () => onPick(height), current === height));
+  });
+  return el('p', {}, row);
+}
+
+/**
  * Open the context menu for whatever the nail is on.
  *
  * @returns {void}
@@ -112,29 +132,20 @@ export function openMenu() {
   const kind = session.cursor && session.cursor.kind;
   /** @type {Array<Node|null|undefined|false>} */
   let content;
-  if (session.carriedPedestalId) {
+  if (session.carriedArtworkId) {
+    content = [el('p', { text: 'יצירה בהרמה. ' + MOVE_HINT }), button('↩ החזר למקומו', cancelArtworkMove)];
+  } else if (session.carriedPedestalId) {
     content = [el('p', { text: 'בסיס בהרמה. הקש על הרצפה כדי להניח.' }), button('↩ החזר למקומו', unliftPedestal)];
   } else if (!session.editEnabled) {
     content = [el('p', { text: 'מצב עריכה כבוי (⚙️ הגדרות).' })];
   } else if (!kind) {
     content = [el('p', { text: 'הקש על קיר או רצפה כדי לסמן מסמר. אחר כך לחיצה ימנית או לחיצה ארוכה לפתיחת תפריט.' })];
   } else if (kind === 'wall') {
-    /** @type {Array<Node|string>} */
-    const sizeChoice = ['גודל: '];
-    HANG_SIZES.forEach(([height, label], i) => {
-      if (i) sizeChoice.push(' ');
-      sizeChoice.push(
-        button(
-          label,
-          () => {
-            session.hangHeightM = height;
-            openMenu();
-          },
-          session.hangHeightM === height,
-        ),
-      );
+    const sizeChoice = sizeButtons(session.hangHeightM, (height) => {
+      session.hangHeightM = height;
+      openMenu();
     });
-    content = [el('p', {}, sizeChoice), worksGrid('i', hangWork)];
+    content = [sizeChoice, worksGrid('i', hangWork)];
   } else if (kind === 'floor') {
     content = [button('➕ הוסף בסיס לפסל כאן', addPedestalAtNail)];
   } else if (kind === 'ped') {
@@ -146,38 +157,114 @@ export function openMenu() {
       el('p', {}, [button('✋ הרם בסיס', liftPedestal), ' ', button('🗑 הסר בסיס', deletePedestal)]),
     ];
   } else {
-    content = [button('🗑 הסר יצירה', deleteArtwork)];
+    const art = state.a.find((candidate) => candidate.id === cursor().id);
+    content = [
+      ...(art ? [sizeButtons(art.h, resizeArtwork)] : []),
+      el('p', {}, [button('✋ הזז יצירה', liftArtwork), ' ', button('🗑 הסר יצירה', deleteArtwork)]),
+    ];
   }
   showPanel(content);
 }
 
 /**
- * Hang an image at the nail. The height is kept within the wall: at least 0.4 m above the floor
- * and 0.3 m below the ceiling.
+ * Where a frame of this work and size goes for a wall tap, and the room it then belongs to.
+ * The rules (inside the wall piece, floor and ceiling margins, 0.03 m off the wall) are in
+ * hang.js; the room is the wall's own, or the room around the frame for a lintel.
+ *
+ * @param {PickHit} hit Wall or pillar pick.
+ * @param {string} workId Image work id (for its width).
+ * @param {number} imageHeightM Image height, meters.
+ * @returns {Pick<Artwork, 'p'|'n'|'rid'|'pl'>} Position fields for the artwork.
+ */
+function wallPlacement(hit, workId, imageHeightM) {
+  const work = state.w.find((candidate) => candidate.id === workId);
+  const { p, n } = placeOnWall(
+    [hit.point.x, hit.point.y, hit.point.z],
+    [hit.normal.x, hit.normal.y, hit.normal.z],
+    hit.face,
+    imageHeightM,
+    (work && work.r) || 1,
+  );
+  return {
+    p,
+    n,
+    rid: hit.roomId || /** @type {string} */ (roomIdAt(state.L.rooms, p[0], p[2])),
+    pl: hit.onPillar ? 1 : 0,
+  };
+}
+
+/**
+ * Hang an image at the nail (see wallPlacement for where exactly).
  *
  * @param {string} workId Image work id.
  * @returns {void}
  */
 function hangWork(workId) {
   const before = snapshot();
-  const hit = cursor();
   const size = session.hangHeightM;
-  const room = (hit.roomId && state.L.rooms.find((candidate) => candidate.id === hit.roomId)) || {
-    h: DEFAULT_CEILING_M,
-  };
-  const y = Math.min(Math.max(hit.point.y, size / 2 + 0.4), room.h - size / 2 - 0.3);
-  const position = hit.point.clone().addScaledVector(hit.normal, ART_WALL_OFFSET_M);
-  state.a.push({
-    id: makeId(),
-    w: workId,
-    p: [position.x, y, position.z],
-    n: [hit.normal.x, hit.normal.y, hit.normal.z],
-    h: size,
-    rid: hit.roomId || /** @type {string} */ (roomIdAt(state.L.rooms, position.x, position.z)),
-    pl: hit.onPillar ? 1 : 0,
-  });
+  state.a.push({ id: makeId(), w: workId, h: size, ...wallPlacement(cursor(), workId, size) });
   recordHistory(before);
   finishGalleryEdit();
+}
+
+/**
+ * Change the size of the artwork under the nail, keeping its place on the wall (only its height
+ * is kept within the floor and ceiling margins). One undo step. The menu stays open.
+ *
+ * @param {number} imageHeightM New image height, meters.
+ * @returns {void}
+ */
+function resizeArtwork(imageHeightM) {
+  const art = state.a.find((candidate) => candidate.id === cursor().id);
+  if (!art || art.h === imageHeightM) return;
+  const before = snapshot();
+  const room = state.L.rooms.find((candidate) => candidate.id === art.rid);
+  art.h = imageHeightM;
+  art.p = resizedPosition(art.p, imageHeightM, room ? room.h : DEFAULT_CEILING_M);
+  recordHistory(before);
+  rebuildArtworks();
+  save();
+  openMenu();
+}
+
+/**
+ * Lift the artwork under the nail: it shows see-through where it hangs until a wall tap hangs it
+ * there (placeCarriedArtwork) or the move is cancelled (cancelArtworkMove in app.js).
+ * Works like lifting a pedestal, so it feels the same.
+ *
+ * @returns {void}
+ */
+function liftArtwork() {
+  session.carriedArtworkId = cursor().id || null;
+  session.cursor = null;
+  nailMarker.visible = false;
+  rebuildArtworks();
+  closePanels();
+  const hint = byId('h');
+  hint.textContent = MOVE_HINT;
+  hint.style.opacity = '1';
+}
+
+/**
+ * Hang the carried artwork on the tapped wall or pillar, centered on the tap point, keeping its
+ * id, work, size and label. One undo step.
+ *
+ * @param {PickHit} hit A wall or pillar pick.
+ * @returns {void}
+ */
+export function placeCarriedArtwork(hit) {
+  const art = state.a.find((candidate) => candidate.id === session.carriedArtworkId);
+  if (!art) {
+    cancelArtworkMove();
+    return;
+  }
+  const before = snapshot();
+  Object.assign(art, wallPlacement(hit, art.w, art.h));
+  recordHistory(before);
+  session.carriedArtworkId = null;
+  byId('h').style.opacity = '0';
+  rebuildArtworks();
+  save();
 }
 
 /**

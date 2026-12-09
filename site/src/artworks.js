@@ -6,7 +6,7 @@
  * Owns: everything in world.dynamicGroup, the image texture cache and the parsed-model cache,
  * and what is loaded where the visitor walks (`updateStreaming`).
  * Must not: change saved state (except reading it) or build walls.
- * Depends on: global THREE and THREE.GLTFLoader, state.js, world.js, textures.js, layout.js, media.js.
+ * Depends on: global THREE and THREE.GLTFLoader, state.js, world.js, textures.js, layout.js, hang.js, media.js.
  *
  * Loading by distance: sculptures (GLB scans, about 5 MB each) are downloaded and parsed only
  * for rooms within LOAD_DISTANCE_M of the visitor, and freed again beyond KEEP_DISTANCE_M. Images
@@ -15,6 +15,7 @@
  * budget and keeps phone memory low; files already downloaded come back from the device cache.
  */
 
+import { frameOuterSize, matWidth as matWidthFor } from './hang.js';
 import { roomIdsWithin } from './layout.js';
 import { fullImageUrl, hasThumbnail, modelBytes, thumbnailUrl } from './media.js';
 import { session, state } from './state.js';
@@ -29,8 +30,6 @@ import { clearGroup, dynamicGroup } from './world.js';
 export const DEFAULT_PEDESTAL_HEIGHT_M = 1.1;
 /** Pedestal footprint side, meters. Collision uses the same 0.8 m (layout.js). */
 const PEDESTAL_SIZE_M = 0.8;
-/** Frame molding width, meters. */
-const FRAME_WIDTH_M = 0.035;
 /** Load sculptures and full-size images for rooms this close to the visitor, meters (0 = inside). */
 export const LOAD_DISTANCE_M = 5;
 /** Free them only beyond this distance. The gap stops reloading when walking along a boundary. */
@@ -40,7 +39,25 @@ const RETRY_AFTER_MS = 30000;
 
 const frameMaterial = new THREE.MeshStandardMaterial({ color: '#2a1a10', roughness: 0.55, envMapIntensity: 0.5 });
 const matMaterial = new THREE.MeshStandardMaterial({ color: '#f2eee6', roughness: 0.9 });
+/** Opacity of an artwork lifted for moving (Phase 6): visible, but clearly not hanging. */
+const LIFTED_OPACITY = 0.45;
+/** See-through versions of the shared frame and mat materials, made once and reused. */
+const liftedFrameMaterial = seeThrough(frameMaterial.clone());
+const liftedMatMaterial = seeThrough(matMaterial.clone());
 const pedestalMaterial = new THREE.MeshStandardMaterial({ color: '#ece7dd', roughness: 0.7, envMapIntensity: 0.4 });
+
+/**
+ * Make a material see-through for a lifted artwork.
+ *
+ * @param {any} material THREE.Material owned by one artwork (or a clone of a shared one).
+ * @returns {any} The same material.
+ */
+function seeThrough(material) {
+  material.transparent = true;
+  material.opacity = LIFTED_OPACITY;
+  material.depthWrite = false;
+  return material;
+}
 
 /**
  * Textures of one image work. `full` is the thumbnail itself when there is no separate thumbnail.
@@ -247,22 +264,28 @@ function addArtwork(art) {
   if (!work || work.t !== 'i') return;
   const imageHeight = art.h;
   const imageWidth = imageHeight * (work.r || 1);
-  const matWidth = Math.max(0.04, imageHeight * 0.07);
-  const outerWidth = imageWidth + 2 * (matWidth + FRAME_WIDTH_M);
-  const outerHeight = imageHeight + 2 * (matWidth + FRAME_WIDTH_M);
+  const matWidth = matWidthFor(imageHeight);
+  const { width: outerWidth, height: outerHeight } = frameOuterSize(imageHeight, work.r || 1);
   const group = new THREE.Group();
-  const pickData = { k: 'art', id: art.id };
+  // A lifted artwork (being moved) is see-through, casts no shadow and cannot be picked, so a tap
+  // on it reaches the wall behind and can hang it a little to the side.
+  const lifted = art.id === session.carriedArtworkId;
+  const pickData = lifted ? {} : { k: 'art', id: art.id };
 
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(outerWidth, outerHeight, 0.05), frameMaterial);
+  const frame = new THREE.Mesh(
+    new THREE.BoxGeometry(outerWidth, outerHeight, 0.05),
+    lifted ? liftedFrameMaterial : frameMaterial,
+  );
   frame.userData = pickData;
   frame.castShadow = true;
   const mat = new THREE.Mesh(
     new THREE.PlaneGeometry(imageWidth + 2 * matWidth, imageHeight + 2 * matWidth),
-    matMaterial,
+    lifted ? liftedMatMaterial : matMaterial,
   );
   mat.position.z = 0.027;
   mat.userData = pickData;
   const image = new THREE.Mesh(new THREE.PlaneGeometry(imageWidth, imageHeight), imageMaterial(work));
+  if (lifted) seeThrough(image.material); // its own material, made for this frame
   image.position.z = 0.029;
   image.userData = pickData;
   group.add(frame, mat, image);
@@ -270,8 +293,9 @@ function addArtwork(art) {
   const label = makeLabel(work);
   label.position.set(outerWidth / 2 + 0.22, -outerHeight / 2 + 0.08, 0.004);
   group.add(label);
+  if (lifted) seeThrough(label.material);
 
-  if (state.q >= 1) {
+  if (state.q >= 1 && !lifted) {
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(outerWidth * 1.16, outerHeight * 1.16),
       new THREE.MeshBasicMaterial({

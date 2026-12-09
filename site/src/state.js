@@ -122,6 +122,7 @@ import { DEFAULT_TEMPLATE_KEY, DEFAULT_WALL_COLOR, FLOOR_TYPES, TEMPLATES, roomI
  * @property {string} [id] Artwork or pedestal id.
  * @property {string} [roomId] Room of a wall or floor.
  * @property {boolean} [onPillar] True for a pillar face.
+ * @property {import('./hang.js').HangFace} [face] Walls only: the face a frame can hang on.
  * @property {any} point Hit point (THREE.Vector3), world meters.
  * @property {any} normal Face normal in world space (THREE.Vector3).
  */
@@ -137,6 +138,8 @@ import { DEFAULT_TEMPLATE_KEY, DEFAULT_WALL_COLOR, FLOOR_TYPES, TEMPLATES, roomI
  * @property {number} hangHeightM Image height chosen in the wall menu, meters.
  * @property {PickHit|null} cursor The nail: what the last tap in 3D hit.
  * @property {string|null} carriedPedestalId A lifted pedestal waiting to be placed.
+ * @property {string|null} carriedArtworkId A lifted artwork waiting for a wall tap (Phase 6). It stays in
+ *   `state.a` at its old place until then, so cancelling needs no undo.
  * @property {boolean} worldDirty The 3D walls need rebuilding before the gallery is shown.
  * @property {string|null} pendingSnapshot Snapshot taken at the first slider move, pushed on release.
  * @property {string|null} spawnRoomId Room to walk into when leaving the plan ("go here").
@@ -158,6 +161,7 @@ export const session = /** @type {Session} */ ({
   hangHeightM: 1,
   cursor: null,
   carriedPedestalId: null,
+  carriedArtworkId: null,
   worldDirty: false,
   pendingSnapshot: null,
   spawnRoomId: null,

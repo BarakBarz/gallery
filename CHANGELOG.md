@@ -5,6 +5,13 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 ## [Unreleased]
 
 ### Added
+- Moving a hung painting (Phase 6). In edit mode, a long press or right click on a painting now offers "✋ הזז יצירה": the painting turns see-through and the next tap on a wall or pillar hangs it there, in any room, with the same size and label. A tap on the floor, Escape, "↩ החזר למקומו", or opening the building editor puts it back. The same menu changes its size (small, medium, large) without moving it. Each move or resize is one undo step and is saved like every other change. Viewers do not see these options.
+- Browser test `tests/move.py` (phone-sized touch screen) and unit tests for the hanging rules.
+
+### Changed
+- A painting hung near a corner, a door or a pillar edge is moved a little along the wall so the whole frame stays on the wall, instead of sticking out past it. Paintings already hung are not moved.
+
+### Added
 - Clear messages when something goes wrong (Phase 5). Instead of "check the connection" for everything, the app says what happened and what to do: no internet, the gallery's server does not answer (for the owner: how to restore a paused Supabase project), the free quota is used up (for the owner: delete heavy works or wait for next month), a file is too large, the sign-in expired, or the server refused. The owner, viewers and the sign-in screen each get wording that fits them. Tapping a warning at the bottom of the screen shows the full explanation. If some works could not be downloaded, the screen says so.
 - Before an upload, the app checks the free 1 GB of storage: a file that would not fit is refused with a reason, and above 80% the owner is asked first. The settings show a warning when storage is nearly full and when a new visitor would download a lot.
 - Keep-alive: a GitHub workflow ("Keep Supabase awake") calls the database every three days so the free project is not paused after a week without visits. Database migration `supabase/migrations/0005_keepalive.sql` adds the one function it calls, which reads no data. Two new security checks (85 in all).
