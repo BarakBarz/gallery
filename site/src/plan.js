@@ -10,6 +10,8 @@
  *
  * Plan and world axes match: x to the right, z downward, so no flip is needed.
  * In viewer mode (`session.readOnly`) it is a read-only map: pan, zoom, dots and tooltips only.
+ * Jump to a work: a viewer taps its dot, the admin long-presses it (a tap there selects or drags
+ * a room); the plan closes and the player stands in front of the work (world.js standBeforeWork).
  */
 
 import { cancelArtworkMove, commitPlanEdit, recordHistory, save, snapshot } from './app.js';
@@ -22,7 +24,7 @@ import { closePanels } from './panels.js';
 import { renderRoomPanel } from './room-panel.js';
 import { session, state } from './state.js';
 import { deepCopy, makeId } from './util.js';
-import { buildWorld, fixPlayerPosition, spawnInRoom } from './world.js';
+import { buildWorld, fixPlayerPosition, spawnInRoom, standBeforeWork } from './world.js';
 
 /** @typedef {import('./state.js').Room} Room */
 /** @typedef {import('./state.js').Work} Work */
@@ -33,6 +35,12 @@ const MAX_SCALE = 120;
 const MAX_FIT_SCALE = 60;
 /** Tooltips appear for items within this distance of the pointer, pixels. */
 const TOOLTIP_RADIUS_PX = 150;
+/** A tap (viewer) or long press (admin) this close to a work's dot jumps to it, pixels. */
+const JUMP_RADIUS_PX = 24;
+/** Admin's long press on a dot, milliseconds. Shorter than the 3D view's 550 ms: no menu competes here. */
+const JUMP_LONG_PRESS_MS = 500;
+/** Pointer travel that makes a press a drag rather than a tap or long press, pixels. */
+const TAP_SLOP_PX = 8;
 
 const planCanvas = /** @type {HTMLCanvasElement} */ (byId('pv'));
 const context = /** @type {CanvasRenderingContext2D} */ (planCanvas.getContext('2d'));
@@ -63,6 +71,8 @@ let hoverPointer = null;
 let fittedOnce = false;
 /** @type {Record<string, HTMLImageElement>} Thumbnails for tooltips by work id. */
 const thumbnailCache = {};
+/** @type {null | {x: number, y: number, timer: number}} Admin's pending long press on a work's dot. */
+let jumpPress = null;
 
 /**
  * World x to canvas x.
@@ -283,6 +293,62 @@ function startRoomDrag(kind, room, edgeMask, px, py) {
 }
 
 /**
+ * The work whose dot is nearest a screen point, within JUMP_RADIUS_PX.
+ *
+ * @param {number} px Pointer x, CSS pixels.
+ * @param {number} py Pointer y, CSS pixels.
+ * @returns {{kind: 'art'|'ped', id: string}|null} The work, or null.
+ */
+function workDotAt(px, py) {
+  /** @type {{kind: 'art'|'ped', id: string}|null} */
+  let best = null;
+  let bestDistance = JUMP_RADIUS_PX;
+  /**
+   * Keep the candidate if it is the nearest so far.
+   *
+   * @param {'art'|'ped'} kind Kind.
+   * @param {string} id Id.
+   * @param {number} x World x, meters.
+   * @param {number} z World z, meters.
+   * @returns {void}
+   */
+  const consider = (kind, id, x, z) => {
+    const distance = Math.hypot(toScreenX(x) - px, toScreenY(z) - py);
+    if (distance <= bestDistance) {
+      bestDistance = distance;
+      best = { kind, id };
+    }
+  };
+  state.a.forEach((art) => consider('art', art.id, art.p[0], art.p[2]));
+  state.p.forEach((pedestal) => consider('ped', pedestal.id, pedestal.x, pedestal.z));
+  return best;
+}
+
+/**
+ * Leave the plan and stand in front of a work, facing it.
+ *
+ * @param {{kind: 'art'|'ped', id: string}} work The work picked on the map.
+ * @returns {void}
+ */
+function jumpToWork(work) {
+  // closePlan first: it rebuilds the world after edits (fresh collision boxes) and settles the
+  // player, so the jump comes last and wins over a "go here" room.
+  session.spawnRoomId = null;
+  closePlan();
+  standBeforeWork(work.kind, work.id);
+}
+
+/**
+ * Forget the admin's pending long press on a dot.
+ *
+ * @returns {void}
+ */
+function cancelJumpPress() {
+  if (jumpPress) clearTimeout(jumpPress.timer);
+  jumpPress = null;
+}
+
+/**
  * One finger or mouse button down: door tool, edge of the selected room, the smallest room under
  * the pointer (select and move), or empty space (deselect and pan). In viewer mode always pan.
  *
@@ -360,12 +426,31 @@ function applyRoomDrag(event) {
 }
 
 /**
- * Pointer released or cancelled: end a pinch, and record a room drag that actually moved.
+ * Pointer released or cancelled: end a pinch, record a room drag that actually moved, and for a
+ * viewer turn a tap on a work's dot into a jump to it.
  *
  * @param {PointerEvent} event Pointer event.
  * @returns {void}
  */
 function handlePointerUp(event) {
+  cancelJumpPress();
+  if (
+    session.readOnly &&
+    event.type === 'pointerup' &&
+    activePointers.size === 1 &&
+    drag &&
+    drag.kind === 'pan' &&
+    Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < TAP_SLOP_PX
+  ) {
+    // Viewer: a tap (not a pan) on a work's dot jumps to it.
+    const work = workDotAt(event.clientX, event.clientY);
+    if (work) {
+      activePointers.clear();
+      drag = null;
+      jumpToWork(work);
+      return;
+    }
+  }
   activePointers.delete(event.pointerId);
   if (activePointers.size < 2) pinch = null;
   if (drag && drag.kind !== 'pan' && drag.moved) {
@@ -475,6 +560,7 @@ export function initPlan(historyActions) {
     if (activePointers.size === 2) {
       // Second finger: cancel any drag and start a pinch zoom about the midpoint.
       drag = null;
+      cancelJumpPress();
       const [a, b] = [...activePointers.values()];
       const cx = (a.x + b.x) / 2;
       const cy = (a.y + b.y) / 2;
@@ -486,12 +572,33 @@ export function initPlan(historyActions) {
       };
       return;
     }
+    cancelJumpPress();
+    if (!session.readOnly && tool === 'sel') {
+      const work = workDotAt(event.clientX, event.clientY);
+      if (work) {
+        jumpPress = {
+          x: event.clientX,
+          y: event.clientY,
+          timer: /** @type {any} */ (
+            setTimeout(() => {
+              jumpPress = null;
+              // The press also selected a room and began a drag that has not moved: drop the drag.
+              drag = null;
+              activePointers.clear();
+              jumpToWork(work);
+            }, JUMP_LONG_PRESS_MS)
+          ),
+        };
+      }
+    }
     handlePointerDown(event);
   });
   planCanvas.addEventListener('pointermove', (event) => {
     hoverPointer = { x: event.clientX, y: event.clientY };
     if (activePointers.has(event.pointerId))
       activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    // A long press must stay put; 4 px is the room drag's dead zone, so the room has not moved yet.
+    if (jumpPress && Math.hypot(event.clientX - jumpPress.x, event.clientY - jumpPress.y) >= 4) cancelJumpPress();
     if (pinch && activePointers.size >= 2) {
       const [a, b] = [...activePointers.values()];
       const cx = (a.x + b.x) / 2;

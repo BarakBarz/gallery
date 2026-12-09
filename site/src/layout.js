@@ -433,6 +433,136 @@ export function isWalkable(x, z, margin, { rooms, boxes, pedestals, ignorePedest
   return true;
 }
 
+/** Walking speed, meters per second. */
+export const WALK_SPEED_MPS = 3;
+/** Running speed (Shift, or the 🏃 toggle on touch), meters per second. */
+export const RUN_SPEED_MPS = 5.5;
+/**
+ * Longest frame step used for movement, seconds. Stops a jump after the tab was in the background.
+ * Keep RUN_SPEED_MPS * MAX_FRAME_SECONDS below PLAYER_MARGIN_M (now 0.275 < 0.3 m): collision is
+ * checked only at the end of each step, so a longer step could carry the player through a 0.2 m
+ * wall. tests/unit/layout.test.js fails if a speed change breaks this.
+ */
+export const MAX_FRAME_SECONDS = 0.05;
+
+/** Preferred distance from an image to stand when jumping to it from the map, meters. */
+const VIEW_DISTANCE_ART_M = 1.8;
+/** Preferred distance from a pedestal to stand, toward its room's center, meters. */
+const VIEW_DISTANCE_PEDESTAL_M = 2;
+/** Closest an alternative standing point may be to the work, meters (nearer feels cramped). */
+const VIEW_DISTANCE_MIN_M = 0.7;
+
+/**
+ * Where to jump to on the map: what the visitor wants to look at.
+ *
+ * @typedef {object} ViewTarget
+ * @property {'art'|'ped'} kind Image on a wall, or pedestal.
+ * @property {number} x Work center, meters.
+ * @property {number} y Height to look at, meters.
+ * @property {number} z Work center, meters.
+ * @property {number} [nx] Images: wall normal x (into the room).
+ * @property {number} [nz] Images: wall normal z.
+ * @property {string} [roomId] The room the work belongs to (`rid`).
+ */
+
+/**
+ * Where to stand to look at a work, and which way to face. An image: 1.8 m in front of it along
+ * its wall normal. A pedestal: 2 m from it toward its room's center. If that point is not
+ * walkable, nearer points on the same line are tried, then points around it (in the work's room
+ * and, for an image, in front of its wall), and finally the room's center (spiraling out from it,
+ * since a pillar may stand there). The result always faces the work.
+ *
+ * @param {ViewTarget} target The work.
+ * @param {object} world What to test against (the same as for isWalkable).
+ * @param {Room[]} world.rooms Rooms.
+ * @param {CollisionBox[]} world.boxes Wall and pillar boxes.
+ * @param {Pedestal[]} world.pedestals Pedestals.
+ * @param {string|null} world.ignorePedestalId A lifted pedestal, which does not block.
+ * @param {number} [eyeHeight] Eye height, meters, for the pitch toward the work.
+ * @param {number} [margin] Player clearance, meters.
+ * @returns {{x: number, z: number, yaw: number, pitch: number}} Standing point (meters) and
+ *   facing (radians, in the camera convention of controls.js: forward is (-sin yaw, -cos yaw)).
+ */
+export function viewingSpot(target, world, eyeHeight = 1.6, margin = PLAYER_MARGIN_M) {
+  const room = world.rooms.find((candidate) => candidate.id === target.roomId) || null;
+  /** @type {number} */
+  let dirX;
+  /** @type {number} */
+  let dirZ;
+  let distance;
+  if (target.kind === 'art') {
+    const length = Math.hypot(target.nx || 0, target.nz || 0) || 1;
+    dirX = (target.nx || 0) / length;
+    dirZ = (target.nz || (target.nx ? 0 : 1)) / length;
+    distance = VIEW_DISTANCE_ART_M;
+  } else {
+    const towardX = room ? room.x + room.w / 2 - target.x : 0;
+    const towardZ = room ? room.z + room.d / 2 - target.z : 0;
+    const length = Math.hypot(towardX, towardZ);
+    // A pedestal at the very center has no "toward the center": look at it from the south.
+    dirX = length > 0.01 ? towardX / length : 0;
+    dirZ = length > 0.01 ? towardZ / length : 1;
+    distance = VIEW_DISTANCE_PEDESTAL_M;
+  }
+  /**
+   * Is (x, z) a usable spot: walkable, in the work's room, and in front of an image's wall?
+   *
+   * @param {number} x Meters.
+   * @param {number} z Meters.
+   * @returns {boolean} True if usable.
+   */
+  const usable = (x, z) => {
+    if (room && !(x > room.x && x < room.x + room.w && z > room.z && z < room.z + room.d)) return false;
+    if (target.kind === 'art' && (x - target.x) * dirX + (z - target.z) * dirZ < VIEW_DISTANCE_MIN_M) return false;
+    return isWalkable(x, z, margin, world);
+  };
+  /**
+   * The answer for a standing point: face the work from there.
+   *
+   * @param {number} x Meters.
+   * @param {number} z Meters.
+   * @returns {{x: number, z: number, yaw: number, pitch: number}} Spot and facing.
+   */
+  const facing = (x, z) => {
+    const dx = target.x - x;
+    const dz = target.z - z;
+    const pitch = clamp(Math.atan2(target.y - eyeHeight, Math.hypot(dx, dz) || 1), -1, 1);
+    return { x, z, yaw: Math.atan2(-dx, -dz), pitch };
+  };
+  const preferredX = target.x + dirX * distance;
+  const preferredZ = target.z + dirZ * distance;
+  // 1. The preferred point, then nearer points on the same line (a narrow corridor).
+  for (let along = distance; along >= VIEW_DISTANCE_MIN_M - 1e-9; along -= 0.1) {
+    const x = target.x + dirX * along;
+    const z = target.z + dirZ * along;
+    if (usable(x, z)) return facing(x, z);
+  }
+  // 2. Rings around the preferred point (a pillar or pedestal in the way), nearest ring first.
+  for (let radius = 0.25; radius <= 4; radius += 0.25) {
+    const steps = Math.max(8, Math.round(radius * 8));
+    for (let step = 0; step < steps; step++) {
+      const angle = (step / steps) * 2 * Math.PI;
+      const x = preferredX + Math.cos(angle) * radius;
+      const z = preferredZ + Math.sin(angle) * radius;
+      if (usable(x, z)) return facing(x, z);
+    }
+  }
+  // 3. The room's center, or the nearest free spot spiraling out from it (a center pillar).
+  const home = room || world.rooms[0];
+  if (!home) return facing(preferredX, preferredZ);
+  const cx = home.x + home.w / 2;
+  const cz = home.z + home.d / 2;
+  for (let radius = 0; radius < 14; radius += 0.5) {
+    for (let step = 0; step < 12; step++) {
+      const angle = (step / 12) * 2 * Math.PI;
+      const x = cx + Math.cos(angle) * radius;
+      const z = cz + Math.sin(angle) * radius;
+      if (isWalkable(x, z, margin, world)) return facing(x, z);
+    }
+  }
+  return facing(cx, cz);
+}
+
 /**
  * The room a point belongs to: the room containing it, or else the nearest one.
  *

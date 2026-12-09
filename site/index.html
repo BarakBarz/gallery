@@ -217,6 +217,22 @@
         display: none;
         z-index: 4;
       }
+      /* Run toggle (controls.js): touch only, beside the joystick. */
+      #run {
+        position: fixed;
+        left: 150px;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 64px);
+        width: 48px;
+        height: 48px;
+        border-radius: 50%;
+        padding: 0;
+        font-size: 22px;
+        display: none;
+        z-index: 4;
+      }
+      #run.on {
+        background: var(--ac);
+      }
       #knob {
         position: absolute;
         width: 50px;
@@ -280,6 +296,7 @@
       }
       body.pm #bar,
       body.pm #stick,
+      body.pm #run,
       body.pm #vg,
       body.pm #h {
         display: none !important;
@@ -415,7 +432,6 @@
       body.viewer #templates-open,
       body.viewer #export-open,
       body.viewer #tb,
-      body.viewer #ph,
       body.viewer #pp,
       body.viewer #sp .edit-only {
         display: none !important;
@@ -548,6 +564,7 @@
       ><button id="plan-open">🗺 מבנה</button><button id="u1">↶</button><button id="r1">↷</button>
     </div>
     <div id="stick"><div id="knob"></div></div>
+    <button id="run" aria-pressed="false" title="ריצה">🏃</button>
     <div id="h"></div>
     <canvas id="pv"></canvas>
     <div class="bar" id="pbar">
@@ -559,7 +576,9 @@
       <button id="t_sel" class="on">☝ בחירה</button><button id="add-room">➕ חדר</button
       ><button id="add-corridor">➕ מסדרון</button><button id="t_door">🚪 פתח</button>
     </div>
-    <div id="ph">גרור קיר למתיחה · Shift = צמוד ומדויק · גלגלת או צביטה = זום · גרור ברקע = הזזה</div>
+    <div id="ph">
+      גרור קיר למתיחה · Shift = צמוד ומדויק · גלגלת או צביטה = זום · גרור ברקע = הזזה · לחיצה ארוכה על יצירה = מעבר אליה
+    </div>
     <div id="pp" class="panel"></div>
     <div id="mp" class="panel"></div>
     <div id="sp" class="panel">

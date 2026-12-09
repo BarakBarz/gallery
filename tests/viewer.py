@@ -272,8 +272,11 @@ async def main():
         # Map: read-only, dots shown, no editing tools; a tap on a room selects nothing.
         await guest.click("#plan-open")
         await guest.wait_for_timeout(600)
-        for sel in ("#tb", "#u2", "#r2", "#sn", "#templates-open", "#export-open", "#ph", "#pp"):
+        for sel in ("#tb", "#u2", "#r2", "#sn", "#templates-open", "#export-open", "#pp"):
             check(f"viewer map: {sel} hidden", not await visible(guest, sel))
+        # The help line is the viewer's own (Phase 8): no editing hints, only map gestures.
+        help_text = await guest.evaluate("()=>document.getElementById('ph').innerText")
+        check("viewer map: help line has no editing hints", "הקשה על יצירה" in help_text and "מתיחה" not in help_text, help_text)
         check("viewer map: back and fit buttons shown", await visible(guest, "#plan-close") and await visible(guest, "#plan-fit"))
         layout_before = await guest.evaluate("()=>JSON.stringify(S.L)")
         room = await guest.evaluate("()=>{const r=S.L.rooms[0]; return [SX(r.x+r.w/2), SY(r.z+r.d/2)]}")

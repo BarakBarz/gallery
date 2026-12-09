@@ -2,7 +2,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  MAX_FRAME_SECONDS,
+  PLAYER_MARGIN_M,
+  RUN_SPEED_MPS,
   TEMPLATES,
+  WALK_SPEED_MPS,
   computeCollisionBoxes,
   computeGeometry,
   doorPosition,
@@ -11,6 +15,7 @@ import {
   roomIdAt,
   roomIdsWithin,
   validateLayoutImport,
+  viewingSpot,
   wallExtent,
 } from '../../site/src/layout.js';
 
@@ -187,4 +192,118 @@ test('validateLayoutImport rejects empty, oversized and broken layouts', () => {
   assert.equal(validateLayoutImport({ rooms: [{ x: 0, z: 0, w: 0.5, d: 4 }] }).ok, false);
   assert.equal(validateLayoutImport({ rooms: [{ x: 'a', z: 0, w: 4, d: 4 }] }).ok, false);
   assert.equal(validateLayoutImport({ rooms: [null] }).ok, false);
+});
+
+// Phase 8: where to stand when jumping to a work from the map, and the running speed limit.
+
+/**
+ * The world argument of isWalkable and viewingSpot for a layout.
+ *
+ * @param {import('../../site/src/state.js').Layout} layout Rooms and doors.
+ * @param {import('../../site/src/state.js').Pedestal[]} [pedestals] Pedestals.
+ * @returns {Parameters<typeof isWalkable>[3]} World.
+ */
+const worldOf = (layout, pedestals = []) => ({
+  rooms: layout.rooms,
+  boxes: computeCollisionBoxes(computeGeometry(layout), layout.rooms),
+  pedestals,
+  ignorePedestalId: null,
+});
+
+/**
+ * Does the player at (spot.x, spot.z) face the point (x, z)? Forward is (-sin yaw, -cos yaw).
+ *
+ * @param {{x: number, z: number, yaw: number}} spot Standing point and yaw.
+ * @param {number} x Target, meters.
+ * @param {number} z Target, meters.
+ * @returns {boolean} True when the forward direction points at the target.
+ */
+const faces = (spot, x, z) => {
+  const length = Math.hypot(x - spot.x, z - spot.z);
+  const dot = (-Math.sin(spot.yaw) * (x - spot.x) - Math.cos(spot.yaw) * (z - spot.z)) / length;
+  return dot > 0.9999;
+};
+
+test('viewing spot: 1.8 m in front of an image, facing it', () => {
+  const layout = TEMPLATES.two.build();
+  const world = worldOf(layout);
+  const art = { kind: /** @type {const} */ ('art'), x: 0.13, y: 1.6, z: 2, nx: 1, nz: 0, roomId: layout.rooms[0].id };
+  const spot = viewingSpot(art, world);
+  assert.ok(Math.abs(spot.x - 1.93) < 1e-9 && Math.abs(spot.z - 2) < 1e-9, JSON.stringify(spot));
+  assert.ok(faces(spot, art.x, art.z));
+  assert.ok(Math.abs(spot.pitch) < 1e-9, 'image at eye height: level look');
+  assert.ok(isWalkable(spot.x, spot.z, 0.3, world));
+});
+
+test('viewing spot: an image hung high makes the player look up', () => {
+  const layout = TEMPLATES.two.build();
+  const spot = viewingSpot(
+    { kind: 'art', x: 10, y: 3, z: -4.87, nx: 0, nz: 1, roomId: layout.rooms[0].id },
+    worldOf(layout),
+  );
+  assert.ok(Math.abs(spot.x - 10) < 1e-9 && Math.abs(spot.z - -3.07) < 1e-9);
+  assert.ok(faces(spot, 10, -4.87));
+  assert.ok(spot.pitch > 0.5 && spot.pitch <= 1);
+});
+
+test('viewing spot: 2 m from a pedestal toward its room center, facing it', () => {
+  const layout = TEMPLATES.two.build();
+  const room = layout.rooms[2]; // x 26..46, z -5..5, center (36, 0)
+  const pedestal = { id: 'p1', x: 30, z: 0, m: null, rid: room.id };
+  const spot = viewingSpot({ kind: 'ped', x: 30, y: 1.4, z: 0, roomId: room.id }, worldOf(layout, [pedestal]));
+  assert.ok(Math.abs(spot.x - 32) < 1e-9 && Math.abs(spot.z) < 1e-9, JSON.stringify(spot));
+  assert.ok(faces(spot, 30, 0));
+});
+
+test('viewing spot: in a narrow corridor the player steps closer instead of into the far wall', () => {
+  // A 1.5 m corridor: 1.8 m in front of an image on its top wall is inside the bottom wall.
+  const layout = { rooms: [makeRoom('cor', 'C', 0, 0, 8, 1.5, { id: 'C' })], doors: [] };
+  const world = worldOf(layout);
+  const art = { kind: /** @type {const} */ ('art'), x: 4, y: 1.6, z: 0.13, nx: 0, nz: 1, roomId: 'C' };
+  assert.ok(!isWalkable(4, 1.93, 0.3, world), 'preferred point is blocked');
+  const spot = viewingSpot(art, world);
+  assert.ok(Math.abs(spot.x - 4) < 1e-9, 'stays on the line in front of the image');
+  assert.ok(spot.z > 0.13 + 0.69 && spot.z < 1.93, JSON.stringify(spot));
+  assert.ok(isWalkable(spot.x, spot.z, 0.3, world));
+  assert.ok(faces(spot, art.x, art.z));
+});
+
+test('viewing spot: an image behind a pillar is seen from beside the pillar, in its room', () => {
+  // Room x 0..5, z 0..10 with a 3 m pillar (x 1..4, z 3.5..6.5). The image on the left wall at
+  // z = 5 has the pillar right where the player would stand.
+  const layout = { rooms: [makeRoom('room', 'R', 0, 0, 5, 10, { id: 'R', pil: { on: 1, s: 3 } })], doors: [] };
+  const world = worldOf(layout);
+  const art = { kind: /** @type {const} */ ('art'), x: 0.13, y: 1.6, z: 5, nx: 1, nz: 0, roomId: 'R' };
+  const spot = viewingSpot(art, world);
+  assert.ok(isWalkable(spot.x, spot.z, 0.3, world), JSON.stringify(spot));
+  assert.ok(spot.z < 3.5 || spot.z > 6.5, 'beside the pillar');
+  assert.ok(spot.x > 0.13 + 0.69 && spot.x < 5, 'in front of the wall, inside the room');
+  assert.ok(faces(spot, art.x, art.z));
+});
+
+test('viewing spot: a work in another room is reached in that room, not through the wall', () => {
+  // An image on room A's right wall (the wall shared with room B) faces into A. The spot must be
+  // in A, even though B is just behind that wall.
+  const layout = pair();
+  const spot = viewingSpot({ kind: 'art', x: 9.87, y: 1.6, z: 5, nx: -1, nz: 0, roomId: 'A' }, worldOf(layout));
+  assert.ok(Math.abs(spot.x - 8.07) < 1e-9 && Math.abs(spot.z - 5) < 1e-9, JSON.stringify(spot));
+});
+
+test('viewing spot: with no free spot at all it still answers, at the room center', () => {
+  // Pedestals fill the whole room (and the center has a pillar): nothing is walkable.
+  const layout = { rooms: [makeRoom('room', 'R', 0, 0, 4, 4, { id: 'R', pil: { on: 1, s: 1 } })], doors: [] };
+  const crowd = [];
+  for (let x = 0.5; x < 4; x += 0.8)
+    for (let z = 0.5; z < 4; z += 0.8) crowd.push({ id: `${x},${z}`, x, z, m: null, rid: 'R' });
+  const world = worldOf(layout, crowd);
+  const spot = viewingSpot({ kind: 'ped', x: 0.5, y: 1.4, z: 0.5, roomId: 'R' }, world);
+  assert.ok(Math.abs(spot.x - 2) < 1e-9 && Math.abs(spot.z - 2) < 1e-9, JSON.stringify(spot));
+  assert.ok(faces(spot, 0.5, 0.5));
+});
+
+test('running: one capped frame step stays shorter than the player margin', () => {
+  // Collision is checked at the end of each step; a longer step could pass through a 0.2 m wall.
+  assert.ok(RUN_SPEED_MPS * MAX_FRAME_SECONDS < PLAYER_MARGIN_M);
+  assert.ok(WALK_SPEED_MPS * MAX_FRAME_SECONDS < PLAYER_MARGIN_M);
+  assert.ok(Math.abs(RUN_SPEED_MPS / WALK_SPEED_MPS - 1.83) < 0.01);
 });
