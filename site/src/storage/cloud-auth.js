@@ -85,6 +85,21 @@ export function getClient() {
 }
 
 /**
+ * Give a database error the HTTP status of its answer. supabase-js puts the status next to the
+ * error, not on it, and the Hebrew messages (error-rules.js) need it to tell a paused project or
+ * a used-up quota from a refusal.
+ *
+ * @template {object} E
+ * @param {E} error The `error` of a supabase-js answer.
+ * @param {number} status The `status` of the same answer (0 when no answer came).
+ * @returns {E & {status: number}} The same error object, with `status` set.
+ */
+export function requestError(error, status) {
+  const own = /** @type {{status?: unknown}} */ (error).status;
+  return Object.assign(error, { status: typeof own === 'number' && own ? own : status });
+}
+
+/**
  * The current session, after the library finished reading any `?code=` from the address bar.
  *
  * @returns {Promise<Session|null>} The session, or null when signed out.
@@ -103,8 +118,8 @@ export async function currentSession() {
  * @throws {Error} When the request fails (network, or the migration is missing).
  */
 export async function fetchRole() {
-  const { data, error } = await getClient().rpc('my_role');
-  if (error) throw error;
+  const { data, error, status } = await getClient().rpc('my_role');
+  if (error) throw requestError(error, status);
   return parseRole(data);
 }
 

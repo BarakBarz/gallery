@@ -2,12 +2,13 @@
 
 A private 3D gallery for a child's artworks. Walk through rooms and corridors, see framed drawings on the walls and sculptures on pedestals. The owner edits the building from a top-down plan view; family and friends view by invitation.
 
-Current state: a working app (`site/index.html` plus ES modules in `site/src/`) with sign-in in front of it when Supabase is configured (Phase 2). The owner's gallery is stored in Supabase, with automatic saving, compressed uploads and a button that moves a gallery saved in the browser to the cloud (Phase 3). The owner shares it with invite links, and invited family and friends walk through it in a read-only viewer mode (Phase 4). Next: hardening and the Hebrew user guide (see `SPEC.md`).
+Current state: a working app (`site/index.html` plus ES modules in `site/src/`) with sign-in in front of it when Supabase is configured (Phase 2). The owner's gallery is stored in Supabase, with automatic saving, compressed uploads and a button that moves a gallery saved in the browser to the cloud (Phase 3). The owner shares it with invite links, and invited family and friends walk through it in a read-only viewer mode (Phase 4). Errors and free-quota limits are explained in plain Hebrew, and a scheduled GitHub workflow keeps the free Supabase project from pausing (Phase 5). All phases of `SPEC.md` are done.
 
 ## Where to read
 | If you want to... | Read |
 |---|---|
 | Set everything up step by step (Hebrew) | `SETUP-he.md` |
+| Use the gallery: editing, sharing, messages (Hebrew, for the owner and viewers) | `GUIDE-he.md` |
 | Know what to build and in which order | `SPEC.md` |
 | Work on the code (Claude Code or a developer) | `CLAUDE.md`, `CONTRIBUTING.md` |
 | Understand how it works | `docs/ARCHITECTURE.md`, `docs/DATA-MODEL.md` |

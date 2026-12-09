@@ -75,6 +75,8 @@ class FakeSupabase:
         self.gallery_writes = 0
         self.fail_reads = False      # gallery and works reads answer 500
         self.fail_writes = False     # gallery writes answer 500
+        self.fail_status = 500       # HTTP status of those failures (402: project restricted for its quota)
+        self.unreachable = False     # every request fails with no answer (pair with context.set_offline)
         self.calls = []
 
     def touch_from_other_device(self):
@@ -87,6 +89,9 @@ class FakeSupabase:
         path = url.path
         query = parse_qs(url.query)
         self.calls.append((req.method, path, url.query))
+        # Playwright still answers routed requests when the context is offline, so cut them here.
+        if self.unreachable:
+            return await route.abort("internetdisconnected")
 
         async def reply(body=None, status=200, raw=None, ctype="application/json"):
             await route.fulfill(status=status, headers=CORS, content_type=ctype,
@@ -223,13 +228,13 @@ class FakeSupabase:
 
         if req.method == "GET":
             if self.fail_reads:
-                return await reply({"message": "boom"}, 500)
+                return await reply({"message": "boom"}, self.fail_status)
             rows = [pick(self.gallery)] if self.gallery and matches(self.gallery) else []
             if "vnd.pgrst.object" in req.headers.get("accept", ""):
                 return await (reply(rows[0]) if rows else reply({"code": "PGRST116"}, 406))
             return await reply(rows)
         if self.fail_writes:
-            return await reply({"message": "boom"}, 500)
+            return await reply({"message": "boom"}, self.fail_status)
         body = json.loads(req.post_data)
         if req.method == "POST":
             if self.gallery:
@@ -249,7 +254,7 @@ class FakeSupabase:
     async def works_table(self, req, query, reply):
         if req.method == "GET":
             if self.fail_reads:
-                return await reply({"message": "boom"}, 500)
+                return await reply({"message": "boom"}, self.fail_status)
             return await reply(list(self.works.values()))
         row_id = query.get("id", [""])[0].removeprefix("eq.")
         if req.method == "POST":

@@ -34,6 +34,20 @@ let downloadedBytes = 0;
 /** Files downloaded from the cloud during this visit. */
 let downloadedFiles = 0;
 
+/** @type {((err: unknown) => void)|null} Told about every failed download (see onDownloadError). */
+let downloadErrorHandler = null;
+
+/**
+ * Be told when a file cannot be downloaded, so the screen can say why pictures are missing
+ * (quota used up, server asleep). Callers of getFile still get the error too.
+ *
+ * @param {(err: unknown) => void} handler Called with the error; replaces any earlier handler.
+ * @returns {void}
+ */
+export function onDownloadError(handler) {
+  downloadErrorHandler = handler;
+}
+
 /**
  * The cache, or null where Cache Storage is unavailable (old browsers, http pages other than
  * localhost). The app then still works; it only downloads again on the next visit.
@@ -91,13 +105,22 @@ async function flushSigns() {
  *
  * @param {string} path Object path.
  * @returns {Promise<Blob>} The file.
- * @throws {Error} When signing or downloading fails.
+ * @throws {Error} When signing or downloading fails (the handler set by onDownloadError hears of it first).
  */
 async function download(path) {
-  const url = await signedUrl(path);
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Download failed (${response.status}) for ${path}`);
-  const blob = await response.blob();
+  let blob;
+  try {
+    const url = await signedUrl(path);
+    const response = await fetch(url);
+    if (!response.ok) {
+      // The status lets error-rules.js tell a used-up quota (402) from a server problem.
+      throw Object.assign(new Error(`Download failed (${response.status}) for ${path}`), { status: response.status });
+    }
+    blob = await response.blob();
+  } catch (err) {
+    if (downloadErrorHandler) downloadErrorHandler(err);
+    throw err;
+  }
   downloadedBytes += blob.size;
   downloadedFiles++;
   const cache = await openCache();

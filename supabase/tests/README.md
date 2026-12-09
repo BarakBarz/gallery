@@ -2,7 +2,7 @@
 
 | File | What it is | Where it runs |
 |---|---|---|
-| `security_checks.sql` | Checks 1 to 5 of SPEC.md section 9: signed out, signed in but not approved, removed viewer, approved viewer, admin, and every `redeem_invite` and `redeem_invite_status` case (each refusal reason, no use spent by someone already approved, a removed viewer restored only by a valid link, the 24-hour default expiry). One result row per check. Leaves nothing behind (all test rows are rolled back). | The real project (SQL editor) and CI |
+| `security_checks.sql` | Checks 1 to 5 of SPEC.md section 9: signed out (including that `keepalive()` is the only function a signed-out caller may run), signed in but not approved, removed viewer, approved viewer, admin, and every `redeem_invite` and `redeem_invite_status` case (each refusal reason, no use spent by someone already approved, a removed viewer restored only by a valid link, the 24-hour default expiry). One result row per check. Leaves nothing behind (all test rows are rolled back). | The real project (SQL editor) and CI |
 | `supabase_stub.sql` | A tiny stand-in for Supabase's own `auth` and `storage` schemas and API roles, so the migrations can run on plain Postgres. Like newer Supabase projects, it gives the API roles no table rights by default. | Local and CI only. **Never in the real project.** |
 | `run_local.sh` | Stub, all migrations (twice, to prove they can be re-run), a fake admin, then the checks. Fails on any FAIL or SKIP. | Local and CI only (`PGURL` must be a throwaway database) |
 

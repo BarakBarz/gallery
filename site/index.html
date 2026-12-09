@@ -393,6 +393,14 @@
       #sync[data-status='conflict'] {
         background: #8a2a1af0;
       }
+      /* A warning explains itself when tapped (cloud-sync.js, showSyncDetail). */
+      #sync[data-detail] {
+        pointer-events: auto;
+        cursor: pointer;
+      }
+      .quota-warning {
+        color: #ffb38a;
+      }
       #cloud:empty {
         display: none;
       }

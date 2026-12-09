@@ -244,13 +244,18 @@ async def main():
         await page_b.screenshot(path=str(OUT / "cloud_settings_phone_budget.png"))
         await page_b.evaluate("()=>document.getElementById('sp-close').click()")
 
-        # Offline: the cloud cannot be read; the device copy opens the gallery.
+        # Cloud unreadable (server error): the device copy opens the gallery, and the mark says the
+        # server does not answer; tapping it explains (Phase 5 messages).
         server.fail_reads = True
         await page_b.reload()
         await wait_for(page_b, "()=>typeof window.S==='object' && S.a.length===2 && S.w.length===4")
-        check("offline: gallery opens from the device copy", True)
+        check("cloud unreadable: gallery opens from the device copy", True)
         await wait_for(page_b, "()=>document.getElementById('sync').dataset.status==='error'")
-        check("offline: save mark says so", await sync_status(page_b) == "error" and "אין חיבור" in await page_b.inner_text("#sync"))
+        check("cloud unreadable: save mark says the server does not answer",
+              "לא עונה" in await page_b.inner_text("#sync"), await page_b.inner_text("#sync"))
+        detail = await page_b.evaluate("""()=>new Promise(res=>{const a=window.alert;window.alert=t=>{window.alert=a;res(t)};
+            document.getElementById('sync').click()})""")
+        check("cloud unreadable: tapping the mark explains (Restore in Supabase)", "Restore" in detail, detail)
         server.fail_reads = False
 
         # ------------------------------------------------------------ 5. saving
@@ -269,9 +274,34 @@ async def main():
         await page_b.evaluate("()=>undo()")
         await wait_for(page_b, "()=>document.getElementById('sync').dataset.status==='error'", 10000)
         check("failed save shows an error and keeps the edit", await sync_status(page_b) == "error" and server.gallery["layout"]["rooms"][0]["w"] == 10)
+        check("failed save (server error) says the server does not answer", "לא עונה" in await page_b.inner_text("#sync"))
         server.fail_writes = False
         await wait_for(page_b, "()=>document.getElementById('sync').dataset.status==='saved'", 15000)
         check("retry saves the edit", server.gallery["layout"]["rooms"][0]["w"] == 20)
+
+        # A project restricted for its free quota (HTTP 402): the mark says so, tapping explains.
+        server.fail_writes = True
+        server.fail_status = 402
+        await page_b.evaluate("()=>redo()")
+        await wait_for(page_b, "()=>document.getElementById('sync').dataset.status==='error'", 10000)
+        check("quota: save mark says the free quota is used up", "מכסה" in await page_b.inner_text("#sync"), await page_b.inner_text("#sync"))
+        detail = await page_b.evaluate("""()=>new Promise(res=>{const a=window.alert;window.alert=t=>{window.alert=a;res(t)};
+            document.getElementById('sync').click()})""")
+        check("quota: tapping the mark points to Usage in Supabase", "Usage" in detail, detail)
+        await page_b.screenshot(path=str(OUT / "cloud_quota_phone.png"))
+        server.fail_writes = False
+        server.fail_status = 500
+        await wait_for(page_b, "()=>document.getElementById('sync').dataset.status==='saved'", 40000)
+        # This device offline: the mark says no connection; the edit goes out when it is back.
+        await page_b.context.set_offline(True)
+        server.unreachable = True
+        await page_b.evaluate("()=>undo()")
+        await wait_for(page_b, "()=>document.getElementById('sync').dataset.status==='error'", 10000)
+        check("offline: save mark says no connection", "אין חיבור" in await page_b.inner_text("#sync"), await page_b.inner_text("#sync"))
+        server.unreachable = False
+        await page_b.context.set_offline(False)
+        await wait_for(page_b, "()=>document.getElementById('sync').dataset.status==='saved'", 15000)
+        check("back online: the edit is saved", server.gallery["layout"]["rooms"][0]["w"] == 20)
 
         server.touch_from_other_device()
         await page_b.evaluate("()=>redo()")

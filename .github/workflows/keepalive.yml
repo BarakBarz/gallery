@@ -1,0 +1,64 @@
+name: Keep Supabase awake
+
+# A free Supabase project is paused after about a week without database activity (SPEC.md
+# section 7). Every three days this calls public.keepalive() (supabase/migrations/0005_keepalive.sql)
+# signed out, with the public key: a real query in the database that reads no data.
+# Uses the repository variables SUPABASE_URL and SUPABASE_ANON_KEY (Settings, Secrets and
+# variables, Actions, Variables). Both are public by design; no secret is needed or used.
+#
+# A failed ping fails the run, and GitHub emails the owner. Two limits to know:
+# - GitHub turns off scheduled workflows in a public repository after 60 days with no commits.
+#   It emails a warning first; turning it back on is one button in the Actions tab.
+# - Supabase does not publish exactly what counts as activity. Check the project's activity a week
+#   after the first runs (docs/DECISIONS.md ADR-025).
+
+on:
+  schedule:
+    # 06:17 UTC on days 1, 4, 7... of each month: at most three days apart (two at the turn of a
+    # month). Not on the hour, when GitHub's scheduler is busiest and may skip runs.
+    - cron: '17 6 */3 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping the database
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Repository variables SUPABASE_URL and SUPABASE_ANON_KEY are not set (SETUP-he.md, step A5)."
+            exit 1
+          fi
+          url="${SUPABASE_URL%/}/rest/v1/rpc/keepalive"
+          # Only the apikey header: new publishable keys (sb_publishable_...) are not JWTs, so they
+          # must not go in Authorization. Without it the API runs the call as the anon role.
+          # A paused project can take a while to answer; retry a few times before failing.
+          for attempt in 1 2 3; do
+            code=$(curl -sS -o body.txt -w '%{http_code}' --max-time 60 -X POST "$url" \
+              -H "apikey: $SUPABASE_ANON_KEY" -H 'Content-Type: application/json' -d '{}' || echo 000)
+            body=$(head -c 300 body.txt 2>/dev/null || true)
+            echo "Attempt $attempt: HTTP $code $body"
+            if [ "$code" = 200 ] && [ "$body" = true ]; then
+              echo "Supabase is awake."
+              exit 0
+            fi
+            [ "$attempt" = 3 ] || sleep 30
+          done
+          case "$code" in
+            404) echo "::error::Function keepalive not found. Run supabase/migrations/0005_keepalive.sql in the Supabase SQL editor." ;;
+            401|403) echo "::error::The key was refused. Check SUPABASE_ANON_KEY (the anon or publishable key, never service_role) and that 0005_keepalive.sql ran." ;;
+            402) echo "::error::Supabase restricted the project for exceeding a free quota. See Usage in the Supabase dashboard." ;;
+            540) echo "::error::The project is paused. Open the Supabase dashboard and press Restore, then run this workflow again." ;;
+            *) echo "::error::Supabase did not answer as expected (HTTP $code). Check that the project exists and is running." ;;
+          esac
+          exit 1

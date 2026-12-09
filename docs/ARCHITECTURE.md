@@ -1,6 +1,6 @@
 # Architecture
 
-Status: describes the code after Phase 4 (ES modules under `site/src/`, sign-in gate in front of the app when a backend is configured, the admin's gallery stored in Supabase, invite links, and a read-only viewer mode). Update this file in the same commit as any change that affects it.
+Status: describes the code after Phase 5 (ES modules under `site/src/`, sign-in gate in front of the app when a backend is configured, the admin's gallery stored in Supabase, invite links, a read-only viewer mode, error and quota messages, and the keep-alive workflow). Update this file in the same commit as any change that affects it.
 
 ## 1. Overview
 
@@ -89,6 +89,14 @@ Only with a backend configured. SPEC.md section 3 is the flow; this is where eac
 - **Viewer data** (`startViewer` in `cloud-sync.js`). This device's copy (if any) shows at once, then the cloud's row and works. No save queue exists for a viewer. The cloud is read again when the connection returns or when the tab becomes visible after 10 minutes away. An empty answer may mean the owner removed this viewer (RLS returns no rows): the role is asked again and, without access, the device's copies are deleted and the page reloads to the gate.
 - **Closer look** (`work-view.js`). Full image (from the device cache or one download) over the whole screen with name and year, or the name and year of a sculpture. Also opens for the admin when "מצב עריכה" is off.
 
+## 8c. Errors, quotas and keep-alive (Phase 5)
+
+- **One classifier.** Every failed cloud request is named by `classifyCloudError` (`error-rules.js`, ADR-024): `offline` (this device, from `navigator.onLine`), `unavailable` (no answer, 5xx, or 540 from a paused project), `quota` (402, a project restricted for exceeding a free quota), `too_large`, `session` (401 or an expired token), `denied` (RLS or grants), `busy` (429) or `unknown`. It reads `status`, `statusCode`, `code`, `name`, `error` and `message`, whichever exist. Database calls in `storage/` attach their answer's HTTP status with `requestError`, because supabase-js keeps it next to the error, not on it.
+- **Words per reader.** `cloudErrorMessage(kind, audience)` gives the Hebrew text: the owner (`admin`) is told what to do in the Supabase dashboard (Restore, Usage); a `viewer` is told to try later or tell the owner; the gate (`anyone`) speaks to both. Used by: the gate's error screen, the owner's `#sync` mark after a failed save (`saveErrorText`), a viewer's mark after a failed read (`viewerErrorText`), upload results, rename and delete alerts, and the Share screen.
+- **The `#sync` mark explains itself.** A warning stores its full text in `data-detail`; the mark then takes taps (CSS `#sync[data-detail]`) and `showSyncDetail` shows the text. A failed download (`onDownloadError` in `storage/file-cache.js`) puts "some works did not load" in the mark once per visit, unless the cause is unknown.
+- **Storage before upload.** `uploadCloudFiles` checks each file against the free 1 GB with `checkStorageRoom` (an image counts as 400 KB, its size after shrinking; a model as its own size): over the limit it is refused with a reason, above 80% the owner is asked once per batch. The settings panel adds `quotaWarnings` (storage above 80% or over, a first visit above 100 MB).
+- **Keep-alive.** `.github/workflows/keepalive.yml` calls `public.keepalive()` (`0005_keepalive.sql`) signed out every three days, so the free project is not paused (ADR-025). It is not part of the site.
+
 ## 9. Modules (`site/src/`)
 
 `index.html` holds only markup and styles. Three.js r128 and its GLTFLoader load as classic scripts from CDNs; then `src/main.js` loads as an ES module. Because of the module, the app must be served over `http://` (any static server), not opened as a file.
@@ -98,16 +106,17 @@ Only with a backend configured. SPEC.md section 3 is the flow; this is where eac
 | `util.js` | pure | `makeId`, `deepCopy`, `clamp` |
 | `auth-rules.js` | pure | `readBackendConfig`, email and code checks, `parseRole`, `authErrorMessage`, `urlWithoutAuthParams` |
 | `invite-rules.js` | pure | invite token and hash, `inviteLink`, `readInviteFragment`, `clampMaxUses`, `cleanLabel`, `inviteState`, `parseRedeemReason`, `redeemMessage` |
+| `error-rules.js` | pure | `classifyCloudError`, `cloudErrorMessage`, `saveErrorText`, `viewerErrorText`, `checkStorageRoom`, `quotaWarnings` |
 | `cloud-rules.js` | pure | upload limits, image sizes, `objectPath`, row mapping (`workFromRow`, `workToRow`, `galleryColumns`), `firstVisitBytes`, `chooseStart`, `createSaveQueue` |
 | `layout.js` | pure | templates, `computeGeometry`, `doorPosition`, `wallExtent`, `computeCollisionBoxes`, `isWalkable`, `roomIdAt`, `roomIdsWithin`, `validateLayoutImport` |
 | `edit.js` | pure | `applyRoomEdit`, `mapAxis`, snapping, `draggedRect`, `scaledRect`, `rotatedRect`, `makeDoor` |
 | `history.js` | pure | undo/redo stacks and snapshots |
 | `state.js` | no DOM | typedefs for every data shape, the shared `state` (saved), `session` (runtime) and `history` objects, `createDefaultState`, `migrateSavedState` |
 | `storage/local.js` | browser | IndexedDB `gal` adapter: `loadState`, `saveState`; the cloud's offline copy in `gal-cloud` |
-| `storage/cloud-auth.js` | browser | loads supabase-js (pinned, integrity-checked), the one Supabase client, sign-in calls, `fetchRole` |
+| `storage/cloud-auth.js` | browser | loads supabase-js (pinned, integrity-checked), the one Supabase client, sign-in calls, `fetchRole`, `requestError` |
 | `storage/cloud-data.js` | browser | gallery row (read, conditional write), works rows, upload, remove, batched signed URLs |
 | `storage/cloud-invites.js` | browser | invites (create, list, revoke), viewers (list, remove), `redeemInvite` |
-| `storage/file-cache.js` | browser | Cache Storage of files by path, batched signing, download counter, `clearFileCache` |
+| `storage/file-cache.js` | browser | Cache Storage of files by path, batched signing, download counter, `onDownloadError`, `clearFileCache` |
 | `media.js` | browser | thumbnail, full image and model bytes of a work in either mode; image resize and encode for upload; content hash |
 | `gate.js` | UI | the `#gate` overlay: sign-in (Google, email code), invite redemption, no-access and error screens; the account row in settings |
 | `share.js` | UI | the admin's `#share` panel: create a link, show it once, lists of links and viewers with revoke and remove |
@@ -132,7 +141,7 @@ State lives in three shared objects from `state.js`. Modules change them in plac
 
 ## 10. Dependency rules
 
-- Pure modules (`util`, `layout`, `edit`, `history`, `auth-rules`, `cloud-rules`, `invite-rules`) import only other pure modules. No DOM, no `THREE`, no shared state. They are unit tested with `node --test` in `tests/unit/`. `state.js` imports only pure modules and has no DOM, so it is unit tested too.
+- Pure modules (`util`, `layout`, `edit`, `history`, `auth-rules`, `cloud-rules`, `invite-rules`, `error-rules`) import only other pure modules. No DOM, no `THREE`, no shared state. They are unit tested with `node --test` in `tests/unit/`. `state.js` imports only pure modules and has no DOM, so it is unit tested too.
 - `textures`, `world`, `artworks` import pure modules and `state`; they draw but build no UI.
 - UI modules (`app`, `panels`, `art-menu`, `room-panel`, `layout-io`, `plan`, `controls`, `cloud-sync`, `share`, `work-view`) may import each other. These import cycles are deliberate and safe because every cross-module call happens at runtime, after all modules have loaded; no module calls another while it is being evaluated (ADR-011). Do not add top-level code that calls into another UI module.
 - Only `main.js` wires the toolbar buttons that open features, and starts the app.
@@ -142,7 +151,7 @@ State lives in three shared objects from `state.js`. Modules change them in plac
 
 ## 11. Boot and frame loop
 
-0. `main.js` reads `window.GALLERY_CONFIG` (from `site/config.js`) with `readBackendConfig`. Empty: local-only mode, go to step 1 at once, exactly as before Phase 2. Filled: `runGate` shows `#gate`, loads supabase-js from jsDelivr, lets it exchange a `?code=` returned by Google (PKCE), removes sign-in leftovers from the address bar (the `#` fragment is kept for invite links), and asks `my_role()`. Before connecting, an `#invite=` token moves from the address bar to `sessionStorage` (section 8b). No session: sign-in screen. `none` with a kept token: the token is redeemed (section 8b). `none` otherwise: "אין לך גישה" screen. `admin` or `viewer`: `#gate` hides and steps 1 to 3 run, a viewer in viewer mode; the signed-in email and a sign-out button go into the settings panel. Signing out deletes this device's cloud copies and reloads the page back to the gate. A failed `my_role` call shows an error screen with a retry button, never the app; if this device holds this account's own offline copy (admin or viewer), a second button opens it (writes still go through RLS when the connection is back).
+0. `main.js` reads `window.GALLERY_CONFIG` (from `site/config.js`) with `readBackendConfig`. Empty: local-only mode, go to step 1 at once, exactly as before Phase 2. Filled: `runGate` shows `#gate`, loads supabase-js from jsDelivr, lets it exchange a `?code=` returned by Google (PKCE), removes sign-in leftovers from the address bar (the `#` fragment is kept for invite links), and asks `my_role()`. Before connecting, an `#invite=` token moves from the address bar to `sessionStorage` (section 8b). No session: sign-in screen. `none` with a kept token: the token is redeemed (section 8b). `none` otherwise: "אין לך גישה" screen. `admin` or `viewer`: `#gate` hides and steps 1 to 3 run, a viewer in viewer mode; the signed-in email and a sign-out button go into the settings panel. Signing out deletes this device's cloud copies and reloads the page back to the gate. A failed `my_role` call shows an error screen that says why (section 8c) with a retry button, never the app; if this device holds this account's own offline copy (admin or viewer), a second button opens it (writes still go through RLS when the connection is back).
 1. `main.js` fills `state` with the default template, wires input, installs test hooks, sizes the canvases, applies quality, builds the world, and starts `requestAnimationFrame`.
 2. Local-only mode: `loadState()` reads IndexedDB. If a save exists, `migrateSavedState` upgrades it, `replaceState` swaps it in, and the world and artworks are rebuilt. Cloud mode: `startCloud` (section 8, and 8b for a viewer) does the same from the offline copy and then from the cloud.
 3. Each frame: in plan mode, `drawPlan()` (which returns at once unless `session.planDirty`); in gallery mode, `updateGalleryFrame(dt)` (which also moves the pooled lights every 20 frames and checks what to load every 0.5 s) then render. `dt` is capped at 0.05 s.
