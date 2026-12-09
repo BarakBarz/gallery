@@ -336,11 +336,12 @@ function addArtwork(art) {
 
 /**
  * Parse GLB bytes. The model is scaled to fit a 1 m cube and centered in a wrapper group.
+ * Also used by the closer look (sculpture-view.js) for a model not loaded in the gallery.
  *
  * @param {ArrayBuffer} bytes GLB file.
  * @returns {Promise<any>} THREE.Group holding the model.
  */
-function parseModel(bytes) {
+export function parseModel(bytes) {
   return new Promise((resolve, reject) => {
     new THREE.GLTFLoader().parse(
       bytes,
@@ -389,6 +390,17 @@ function loadModel(work) {
 }
 
 /**
+ * The parsed model of a work, if the gallery has it in memory now (loaded by distance).
+ * Callers clone it and must not change or free it: the gallery owns it.
+ *
+ * @param {string} workId Model work id.
+ * @returns {any} THREE.Group wrapper (normalized to a 1 m cube, centered), or null.
+ */
+export function loadedModel(workId) {
+  return modelCache[workId] || null;
+}
+
+/**
  * Take a model off its pedestals and free its memory. The file stays in the device cache.
  *
  * @param {string} workId Model work id.
@@ -425,7 +437,10 @@ function attachModel(pedestal, group) {
   const model = modelCache[/** @type {string} */ (pedestal.m)].clone(true);
   model.userData.workId = pedestal.m;
   model.traverse((/** @type {any} */ child) => {
-    if (child.isMesh) child.castShadow = child.receiveShadow = true;
+    if (!child.isMesh) return;
+    child.castShadow = child.receiveShadow = true;
+    // A tap on the sculpture itself counts as a tap on its pedestal (closer look, menu).
+    child.userData = { k: 'ped', id: pedestal.id };
   });
   group.userData.model = model;
   group.add(model);

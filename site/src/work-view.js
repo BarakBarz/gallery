@@ -1,48 +1,74 @@
 // @ts-check
 /**
  * @file A closer look at one work (SPEC.md section 6, viewer mode): the full image over the whole
- * screen with its name and year, or the name and year of a sculpture. Opened by tapping a work
- * in the gallery when editing is off (always, for a viewer).
+ * screen with its name and year, or a sculpture to turn and zoom (sculpture-view.js, Phase 7).
+ * Opened by tapping a work in the gallery when editing is off (always, for a viewer).
  *
- * Owns: the `#work-view` overlay.
+ * Closing: ✕, Escape, a tap on the dark background around an image, or the phone's back gesture
+ * (opening adds a browser history entry, so "back" closes the overlay instead of leaving the page).
+ *
+ * Owns: the `#work-view` overlay and its history entry.
  * Must not: change the gallery. It only reads `state` and asks media.js for the file.
- * Depends on: media.js, state.js, dom.js.
+ * Depends on: media.js, state.js, dom.js, sculpture-view.js.
  */
 
 import { byId, el } from './dom.js';
 import { fullImageUrl } from './media.js';
+import { closeSculptureView, openSculptureView } from './sculpture-view.js';
 import { state } from './state.js';
 
 /** @typedef {import('./state.js').Work} Work */
 
 /** @type {(() => void)|null} Frees the open image's blob URL, if any. */
 let releaseImage = null;
+/** True while the overlay's own history entry is the current one (see the file header). */
+let historyEntryAdded = false;
 
 /**
- * Close the overlay and free the image.
+ * Empty the overlay and free the image or the sculpture. Leaves the history entry alone.
  *
  * @returns {void}
- * Side effects: hides `#work-view`, revokes the blob URL.
+ * Side effects: hides `#work-view`, revokes the blob URL, frees the sculpture view.
  */
-export function closeWorkView() {
+function clearOverlay() {
   const view = byId('work-view');
   view.hidden = true;
+  view.classList.remove('wv-3d');
   view.replaceChildren();
   if (releaseImage) releaseImage();
   releaseImage = null;
+  closeSculptureView();
 }
 
 /**
- * The work shown by a picked artwork or pedestal.
+ * Close the overlay and free the image or the sculpture.
+ *
+ * @param {boolean} [fromBackGesture] True when the browser already left the overlay's history entry.
+ * @returns {void}
+ * Side effects: as clearOverlay, and steps the browser history back over the overlay's entry.
+ */
+export function closeWorkView(fromBackGesture = false) {
+  clearOverlay();
+  if (historyEntryAdded) {
+    historyEntryAdded = false;
+    // Leave the entry we added, so the next "back" goes where the visitor expects.
+    if (!fromBackGesture) history.back();
+  }
+}
+
+/**
+ * The work shown by a picked artwork or pedestal, and the pedestal's model rotation.
  *
  * @param {'art'|'ped'} kind What was tapped.
  * @param {string} id Artwork or pedestal id.
- * @returns {Work|null} The work, or null (an empty pedestal, or a work no longer in the library).
+ * @returns {{work: Work, rotationDeg?: number[]}|null} The work, or null (an empty pedestal, or a
+ *   work no longer in the library).
  */
 function workFor(kind, id) {
-  const workId =
-    kind === 'art' ? state.a.find((art) => art.id === id)?.w : state.p.find((pedestal) => pedestal.id === id)?.m;
-  return (workId && state.w.find((work) => work.id === workId)) || null;
+  const pedestal = kind === 'ped' ? state.p.find((candidate) => candidate.id === id) : undefined;
+  const workId = kind === 'art' ? state.a.find((art) => art.id === id)?.w : pedestal?.m;
+  const work = workId && state.w.find((candidate) => candidate.id === workId);
+  return work ? { work, rotationDeg: pedestal?.r } : null;
 }
 
 /**
@@ -54,10 +80,11 @@ function workFor(kind, id) {
  * Side effects: shows `#work-view`; downloads the full image if this device does not have it yet.
  */
 export function openWorkView(kind, id) {
-  const work = workFor(kind, id);
-  if (!work) return false;
-  closeWorkView();
+  const found = workFor(kind, id);
+  if (!found) return false;
+  const work = found.work;
   const view = byId('work-view');
+  clearOverlay();
   // Name and year come from the owner's typing: inserted as text, never as HTML.
   const caption = el('div', { className: 'wv-caption' }, [
     el('b', { text: work.n || 'ללא שם' }),
@@ -83,19 +110,30 @@ export function openWorkView(kind, id) {
       },
     );
   } else {
-    content.push(el('div', { className: 'wv-model', text: '🗿' }));
+    view.classList.add('wv-3d');
+    content.push(...openSculptureView(work, found.rotationDeg));
   }
   view.replaceChildren(
-    el('button', { className: 'wv-close', text: '✕', attrs: { 'aria-label': 'סגירה' }, on: { click: closeWorkView } }),
+    el('button', {
+      className: 'wv-close',
+      text: '✕',
+      attrs: { 'aria-label': 'סגירה' },
+      on: { click: () => closeWorkView() },
+    }),
     ...content,
     caption,
   );
   view.hidden = false;
+  if (!historyEntryAdded) {
+    // Same address, one more history step: the back gesture then closes the overlay.
+    history.pushState({ workView: true }, '');
+    historyEntryAdded = true;
+  }
   return true;
 }
 
 /**
- * Wire closing: a tap on the dark background or the Escape key.
+ * Wire closing: a tap on the dark background, the Escape key, or the back gesture.
  *
  * @returns {void}
  */
@@ -106,5 +144,8 @@ export function initWorkView() {
   });
   addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !view.hidden) closeWorkView();
+  });
+  addEventListener('popstate', () => {
+    if (historyEntryAdded) closeWorkView(true);
   });
 }

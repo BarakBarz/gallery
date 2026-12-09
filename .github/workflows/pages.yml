@@ -122,6 +122,9 @@ jobs:
       - name: Move and resize a hung artwork test (local-only mode, phone-sized touch screen)
         if: needs.reuse.outputs.docs_only != 'true'
         run: python3 tests/move.py http://localhost:8080/
+      - name: Closer look at a sculpture test (fake Supabase, phone-sized touch screen)
+        if: needs.reuse.outputs.docs_only != 'true'
+        run: python3 tests/sculpture.py http://localhost:8080/
       - name: Sign-in gate test (fake Supabase, no real project touched)
         if: needs.reuse.outputs.docs_only != 'true'
         run: python3 tests/gate.py http://localhost:8080/

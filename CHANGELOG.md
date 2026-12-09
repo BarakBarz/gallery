@@ -5,6 +5,13 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 ## [Unreleased]
 
 ### Added
+- A closer look at a sculpture (Phase 7), for viewers and for the owner when "מצב עריכה" is off. Tapping a sculpture, or its pedestal, shows it alone on a neutral gray background with its name and year. Drag with one finger or the mouse to turn it any way, the bottom too; pinch or use the mouse wheel to come up to four times closer; twist two fingers to tilt it; double tap or "⟲ איפוס" to return to the start, turned as it stands on its pedestal. ✕, Escape or the phone's back gesture return to the gallery. It uses the same graphics as the gallery and draws only while it moves, so it stays light on phones, and a sculpture already on this device is not downloaded again.
+- The back gesture now also closes the large view of a painting, instead of leaving the page.
+- Browser test `tests/sculpture.py` (phone-sized touch screen as a viewer, and desktop with the mouse) and unit tests for the turning and zoom rules.
+
+### Fixed
+- A tap on the sculpture itself, not only on its pedestal, now opens it (and in edit mode, the pedestal's menu).
+
 - Moving a hung painting (Phase 6). In edit mode, a long press or right click on a painting now offers "✋ הזז יצירה": the painting turns see-through and the next tap on a wall or pillar hangs it there, in any room, with the same size and label. A tap on the floor, Escape, "↩ החזר למקומו", or opening the building editor puts it back. The same menu changes its size (small, medium, large) without moving it. Each move or resize is one undo step and is saved like every other change. Viewers do not see these options.
 - Browser test `tests/move.py` (phone-sized touch screen) and unit tests for the hanging rules.
 

@@ -27,6 +27,7 @@ import { initSettingsPanel, openSettings } from './panels.js';
 import { drawPlan, initPlan, openPlan, resizePlanCanvas } from './plan.js';
 import { createDefaultState, migrateSavedState, replaceState, session } from './state.js';
 import { loadState } from './storage/local.js';
+import { renderSculptureFrame } from './sculpture-view.js';
 import { installTestHooks } from './test-hooks.js';
 import { initWorkView } from './work-view.js';
 import { applyQuality, buildWorld, camera, fixPlayerPosition, renderer, resizeRenderer, scene } from './world.js';
@@ -37,7 +38,7 @@ const MAX_FRAME_SECONDS = 0.05;
 let lastFrameTime = performance.now();
 
 /**
- * One animation frame: draw the plan, or move and render the 3D gallery.
+ * One animation frame: draw the closer look at a sculpture, the plan, or move and render the 3D gallery.
  *
  * @param {number} time Frame timestamp from requestAnimationFrame, milliseconds.
  * @returns {void}
@@ -46,6 +47,9 @@ function tick(time) {
   requestAnimationFrame(tick);
   const dt = Math.min(MAX_FRAME_SECONDS, (time - lastFrameTime) / 1e3);
   lastFrameTime = time;
+  // A sculpture's closer look borrows the renderer and the canvas (sculpture-view.js): the gallery
+  // neither moves nor draws meanwhile, which also keeps a phone cool.
+  if (renderSculptureFrame()) return;
   if (session.mode === 'plan') {
     drawPlan();
     return;
