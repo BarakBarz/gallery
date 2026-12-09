@@ -12,6 +12,7 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 - Browser tests for the new messages: server error, device offline and quota on the sign-in screen and on saving, and unit tests for the error and quota rules.
 
 ### Changed
+- A change to documentation only (`.md` files) is checked in under a minute: only the scan for secret keys runs, and the site is not published again, since nothing in it changed.
 - Merging a pull request that already passed the checks publishes the site right away, without running the same checks again.
 
 ### Added

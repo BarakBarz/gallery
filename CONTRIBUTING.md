@@ -22,13 +22,13 @@ python3 tests/cloud.py http://localhost:8080/    # cloud storage, sync, migratio
 python3 tests/viewer.py http://localhost:8080/   # Share screen, invite links, viewer mode on a phone, against a fake Supabase
 PGURL=postgres://... supabase/tests/run_local.sh # migrations + security checks, THROWAWAY Postgres only
 ```
-`npm run format` fixes formatting. CI runs all of the above before every deploy (`.github/workflows/pages.yml`). A push to main whose files already passed in an earlier run, such as merging a checked pull request, deploys without running them again (docs/DECISIONS.md ADR-020).
+`npm run format` fixes formatting. CI runs all of the above before every deploy (`.github/workflows/pages.yml`). A push to main whose files already passed in an earlier run, such as merging a checked pull request, deploys without running them again (docs/DECISIONS.md ADR-020). A change that touches only `.md` files runs only the secret scan and deploys nothing (ADR-026).
 Open the screenshots in `tests/out/`. Green tests do not prove it looks right.
 
 ## Workflows
 | File | When | What |
 |---|---|---|
-| `.github/workflows/pages.yml` | Every push and pull request | Checks, then deploys `site/` to GitHub Pages from `main` |
+| `.github/workflows/pages.yml` | Every push and pull request | Checks, then deploys `site/` to GitHub Pages from `main`. Only the secret scan for a Markdown-only change |
 | `.github/workflows/keepalive.yml` | Every three days, or by hand | Calls `public.keepalive()` so the free Supabase project is not paused (ADR-025). Needs migration `0005` and the repository variables `SUPABASE_URL`, `SUPABASE_ANON_KEY` |
 | `.github/workflows/create-tag.yml` | By hand | Creates a phase tag and its release page |
 
