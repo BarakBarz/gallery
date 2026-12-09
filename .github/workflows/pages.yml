@@ -3,6 +3,8 @@ name: Deploy to GitHub Pages
 # Every push to main runs the checks; only if they all pass is site/ published.
 # Pull requests and other branches run the checks without deploying. A push whose files already
 # passed (the usual case right after merging a checked pull request) deploys without repeating them.
+# A change that touches only Markdown files runs only the secret scan, and deploys nothing:
+# no other check reads .md files, and the site (site/) holds none (docs/DECISIONS.md ADR-026).
 
 on:
   push:
@@ -29,8 +31,30 @@ jobs:
       actions: read
     outputs:
       tested: ${{ steps.match.outputs.tested }}
+      docs_only: ${{ steps.docs.outputs.docs_only }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: docs
+        # True only when every changed file ends in .md. Anything unclear (a new branch, a manual
+        # run, a git error, no changed files) counts as a code change and runs every check.
+        run: |
+          base=''
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            base='${{ github.event.pull_request.base.sha }}'
+          elif [ "${{ github.event_name }}" = push ]; then
+            base='${{ github.event.before }}'
+          fi
+          docs_only=false
+          if [ -n "$base" ] && ! [[ "$base" =~ ^0+$ ]]; then
+            if files=$(git diff --name-only "$base"...HEAD) && [ -n "$files" ]; then
+              echo "Changed files:"; echo "$files"
+              if ! grep -qv '\.md$' <<<"$files"; then docs_only=true; fi
+            fi
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          echo "Only Markdown changed: $docs_only"
       - id: match
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,35 +84,52 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      # SPEC.md check 7. Needs no packages, so it runs first, and alone for a Markdown-only change.
+      - name: Secret scan
+        run: node --test tests/unit/no-secrets.test.js
+      - name: Stop here for a Markdown-only change
+        if: needs.reuse.outputs.docs_only == 'true'
+        run: echo "Only .md files changed; the other checks do not read them. Skipping them."
+      - if: needs.reuse.outputs.docs_only != 'true'
+        run: npm ci
       - name: Lint
+        if: needs.reuse.outputs.docs_only != 'true'
         run: npm run lint
       - name: Format check
+        if: needs.reuse.outputs.docs_only != 'true'
         run: npm run format:check
       - name: Type check
+        if: needs.reuse.outputs.docs_only != 'true'
         run: npm run typecheck
       - name: Unit tests
+        if: needs.reuse.outputs.docs_only != 'true'
         run: npm test
       - uses: actions/setup-python@v5
+        if: needs.reuse.outputs.docs_only != 'true'
         with:
           python-version: '3.12'
       - name: Install browser for the smoke test
+        if: needs.reuse.outputs.docs_only != 'true'
         run: |
           pip install playwright==1.65.3 pillow==12.0.0
           python -m playwright install --with-deps chromium
       - name: Smoke test (local-only mode, served over http because the app uses ES modules)
+        if: needs.reuse.outputs.docs_only != 'true'
         run: |
           python3 -m http.server -d site 8080 &
           sleep 1
           python3 tests/smoke.py http://localhost:8080/
       - name: Sign-in gate test (fake Supabase, no real project touched)
+        if: needs.reuse.outputs.docs_only != 'true'
         run: python3 tests/gate.py http://localhost:8080/
       - name: Cloud storage, sync and migration test (fake Supabase, no real project touched)
+        if: needs.reuse.outputs.docs_only != 'true'
         run: python3 tests/cloud.py http://localhost:8080/
       - name: Share screen and viewer mode test (fake Supabase, no real project touched)
+        if: needs.reuse.outputs.docs_only != 'true'
         run: python3 tests/viewer.py http://localhost:8080/
       - name: Keep screenshots
-        if: always()
+        if: always() && needs.reuse.outputs.docs_only != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: smoke-screenshots
@@ -96,7 +137,7 @@ jobs:
 
   database:
     needs: reuse
-    if: needs.reuse.outputs.tested != 'true'
+    if: needs.reuse.outputs.tested != 'true' && needs.reuse.outputs.docs_only != 'true'
     # Runs the migrations and the security checks (SPEC.md section 9, checks 1 to 5) on a
     # throwaway Postgres with a stand-in for Supabase's schemas. The real project is not touched.
     runs-on: ubuntu-latest
@@ -121,6 +162,7 @@ jobs:
     # were already checked, and still never after a failed check.
     if: >-
       !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      needs.reuse.outputs.docs_only != 'true' &&
       (needs.reuse.outputs.tested == 'true' || (needs.check.result == 'success' && needs.database.result == 'success'))
     runs-on: ubuntu-latest
     permissions:
