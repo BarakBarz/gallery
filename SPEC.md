@@ -61,7 +61,9 @@ See `supabase/migrations/0001_init.sql` (draft, verify per section 9).
 - The repo is public (required for free Pages). Treat everything in it as public.
 
 ## 8. Not in scope now
-Moving an artwork after hanging, guided tour, free-angle room rotation, guestbook, real-time co-editing, comments, payments. Do not start these unless asked.
+Guided tour, free-angle room rotation, guestbook, real-time co-editing, comments, payments. Do not start these unless asked. (Moving an artwork after hanging was moved into Phase 6 at the owner's request.)
+
+Ideas the owner has heard and may ask for later, not planned: walk by tapping the floor, next and previous in the closer look, a "new since your last visit" mark, a sentence about each work in the child's words (needs a database column), hanging several works evenly on one wall, a 30-day trash for deleted works, setting the year of several works at once.
 
 ## 9. Acceptance checks (run them, report results)
 Security (use two test accounts: one approved viewer, one unapproved; plus a signed-out client):
@@ -88,6 +90,30 @@ Functional:
 5. Hardening: keep-alive, error and quota messages, final test pass, the Hebrew user guide for a non-developer, and a last check that every document under `docs/` matches the code.
 
 Documentation is required in every phase, per the "Documentation rules" in CLAUDE.md.
+
+### Phases after the first release (requested by the owner, 2026-12-09)
+Same rules as above: one phase per session, tests and docs in the same change, stop and report, tag `phase-6`, `phase-7`, `phase-8`. None of them changes the database or a stored shape, so no migration and no data upgrade is expected; if one turns out to be needed, stop and ask. All in-app text in Hebrew. Mobile first: check every new control on a phone-sized touch screen before desktop. Viewer mode stays read-only: anything that edits is hidden from viewers and refused by RLS anyway.
+
+**6. Move a hung artwork (admin).** Today a hung image can only be removed and hung again.
+- The artwork's menu (long press or right click on it, edit mode on) gets "✋ הזז יצירה". The artwork lifts: it stays visible but semi-transparent, and the help line says "הקש על קיר כדי לתלות כאן. ↩ לביטול". The next tap on a wall (or a pillar) hangs it there, centered on the tap point, keeping its id, work, size and label. A tap on the floor, Escape, the menu's "↩ החזר למקומו", or leaving the gallery view puts it back unchanged. Same interaction as lifting a pedestal, so it feels familiar.
+- The new place follows the same rules as hanging a new work: position 0.03 m off the wall along its normal, clamped so the frame stays inside the wall segment and below the ceiling, `rid` set to the room the wall belongs to, `pl` set when it is a pillar. Put the placement math in a pure function (in `edit.js` or a new pure module) and unit test it: wall, pillar, a different room, near a corner, near the ceiling.
+- The same menu also lets the admin change the size of a hung artwork (the three hang sizes, 0.6, 1.0, 1.6 m), without moving it.
+- One move or one resize is one undo step. Saving goes through `save()` as every other edit (cloud: the 1.5 s debounce).
+- Hidden in viewer mode. Works in local-only and cloud mode.
+- Acceptance: unit tests for the placement rules; a browser test (extend `tests/smoke.py` or add `tests/move.py`) that hangs a work, moves it to another wall in another room, checks `p`, `n`, `rid` and that undo puts it back, cancels a move, resizes, and checks that a viewer sees no move option. Screenshots of the lifted state on a phone. Docs: GUIDE-he.md section 4, ARCHITECTURE section 4 (art and rooms), CHANGELOG.
+
+**7. Closer look at a sculpture (everyone).** Today tapping a sculpture shows only its name and year.
+- Tapping a sculpture (edit mode off; always for a viewer) opens the `#work-view` overlay with the sculpture alone on a neutral background, lit evenly, with its name and year.
+- One finger or mouse drag rotates it freely in every direction (trackball style: the drag turns it around the screen's axes, so any side can be brought to the front, including the bottom). Two-finger pinch or the mouse wheel zooms, between fitting the whole sculpture and about 4× closer. A two-finger twist rolls it. Double tap or a "⟲ איפוס" button returns to the start view. ✕, Escape or the back gesture closes it.
+- Start view: the sculpture turned as it stands on its pedestal (the pedestal's rotation `r`), centered on its bounding box and scaled to fit the screen (the pedestal's scale `s` does not matter here).
+- Performance (CLAUDE.md hard rule 3): reuse the one WebGL renderer (phones limit the number of contexts): while the overlay is open, render a small separate scene into it and pause the gallery's own rendering. Reuse the already parsed model (clone the object, share geometry and materials); if it is not loaded yet, take the file from `media.js` (device cache first, so no extra download for a visitor who already saw it). Render only when something moved. Free everything on close.
+- Keep the rotation and zoom math in a pure module (no DOM, no Three.js), unit tested: drag to rotation, zoom clamps, reset.
+- Acceptance: unit tests for the math; a browser test on a phone-sized touch screen that opens a sculpture as a viewer, drags (the orientation changes), pinches (the distance changes within limits), resets, closes, and checks that the gallery renders again and that no file was downloaded twice. Screenshots. Docs: GUIDE-he.md (owner and viewer parts), ARCHITECTURE section 8b, CHANGELOG.
+
+**8. Getting around faster (everyone).** Two small features in one phase.
+- **Jump from the map.** On the map (viewer) or in the plan editor (admin), choosing a work's dot takes you to stand in front of it and returns to the gallery view. Viewer: a tap on a dot (within 24 px). Admin: a long press on a dot (500 ms), because a tap there selects or drags a room. The standing point is 1.8 m in front of an image along its wall normal, facing it, or 2 m from a pedestal toward its room's center, facing it. If that point is not walkable (`isWalkable`), try nearer points, then points around it, and finally the room's center. Put this in a pure function next to `isWalkable` in `layout.js` and unit test it, including a work in a narrow corridor and one behind a pillar.
+- **Running.** Desktop: hold Shift to run. Touch: a "🏃" toggle next to the joystick (on until tapped again), and running also when the finger is pulled beyond the joystick's edge. Running speed 5.5 m/s (walking is 3). At the 0.05 s frame cap a step is 0.275 m, still less than the 0.3 m player margin, so collision with the 0.2 m walls stays safe; keep this true if the speed changes, and say so in a comment.
+- Acceptance: unit tests for the standing point; a browser test that jumps to a work in another room as a viewer (position, facing, gallery view shown) and as an admin (long press), and that running covers about 1.8× the distance of walking in the same time without passing through a wall. Docs: GUIDE-he.md section 2 and the viewer part, ARCHITECTURE sections 7 and 8b, CHANGELOG.
 
 ## 11. Known limits to tell the owner honestly
 - Free project pauses after a week without activity; restore is possible for a limited time.
