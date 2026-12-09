@@ -112,7 +112,7 @@ Only with a backend configured. SPEC.md section 3 is the flow; this is where eac
 
 ## 9. Modules (`site/src/`)
 
-`index.html` holds only markup and styles. Three.js r128 and its GLTFLoader load as classic scripts from CDNs; then `src/main.js` loads as an ES module. Because of the module, the app must be served over `http://` (any static server), not opened as a file.
+`index.html` holds only markup and styles. Three.js r128, its GLTFLoader and the decoders for compressed GLB files (DRACOLoader, which fetches its WASM decoder on first use, and meshopt_decoder.js) load as classic scripts from CDNs, all from the same three.js version; then `src/main.js` loads as an ES module. Because of the module, the app must be served over `http://` (any static server), not opened as a file.
 
 | Module | Kind | Owns |
 |---|---|---|

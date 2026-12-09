@@ -9,6 +9,8 @@
  2. A sculpture in another room, not loaded by the gallery yet: opening it downloads its file once;
     walking there afterwards takes it from the device cache. No file is downloaded twice.
  3. Desktop, local-only mode: mouse drag turns, the wheel zooms within the limits.
+ 4. Compressed GLB files (Draco and Meshopt, as scans and photo-to-3D tools make them) load whole
+    and show in the closer look. Fixtures: tests/fixtures/figure-*.glb.
 
 Touches are real touch events sent through the Chrome DevTools protocol (several fingers at once).
 
@@ -143,8 +145,9 @@ async def main():
                                     headers={"access-control-allow-origin": "*"})
                 elif "three.min.js" in u:
                     await r.fulfill(path=str(NODE / "three/build/three.min.js"), content_type="application/javascript")
-                elif "GLTFLoader" in u:
-                    await r.fulfill(path=str(NODE / "three/examples/js/loaders/GLTFLoader.js"), content_type="application/javascript")
+                elif "three@0.128.0/examples/" in u:
+                    # GLTFLoader and the Draco and Meshopt decoders, served from node_modules.
+                    await r.fulfill(path=str(NODE / "three" / u.split("three@0.128.0/", 1)[1]))
                 else:
                     await r.continue_()
 
@@ -352,6 +355,29 @@ async def main():
         await pg.keyboard.press("Escape")
         await wait_for(pg, "()=>!WV().open")
         check("no console errors (desktop)", not errs, errs)
+        await ctx.close()
+
+        # ------------------------------------------------------------ 4. compressed GLB files (Draco, Meshopt)
+        # Scans and photo-to-3D tools often save compressed files; r128 needs a decoder for them.
+        ctx, pg, errs = await new_page(DESKTOP, False, False)
+        ev = pg.evaluate
+        await pg.goto(TARGET)
+        await wait_for(pg, "()=>typeof window.S==='object'")
+        for kind in ("draco", "meshopt"):
+            data = list((ROOT / "tests" / "fixtures" / f"figure-{kind}.glb").read_bytes())
+            meshes = await ev("""async (bytes)=>{const m=await import('./src/artworks.js');
+                const model=await m.parseModel(new Uint8Array(bytes).buffer); let n=0;
+                model.traverse((o)=>{if(o.isMesh&&o.geometry.attributes.position.count>0)n++;}); return n;}""", data)
+            check(f"{kind}-compressed GLB loads with all 4 parts", meshes == 4, meshes)
+        data = list((ROOT / "tests" / "fixtures" / "figure-draco.glb").read_bytes())
+        await ev("""(bytes)=>{const r0=S.L.rooms[0].id;
+            S.w.push({id:'g8',n:'סריקה',y:'2026',t:'g',d:new Uint8Array(bytes).buffer});
+            S.p.push({id:'p8',x:5,z:3,m:'g8',rid:r0,ph:1.1,r:[0,0,0],s:1}); rebuild();}""", data)
+        await ev("()=>openWV('ped','p8')")
+        await wait_for(pg, "()=>WV().open && WV().loaded")
+        await pg.screenshot(path=str(OUT / "sculpture_draco.png"))
+        await pg.keyboard.press("Escape")
+        check("no console errors (compressed)", not errs, errs)
         await ctx.close()
         await browser.close()
 
