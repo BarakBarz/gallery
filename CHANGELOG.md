@@ -5,6 +5,10 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 ## [Unreleased]
 
 ### Added
+- Getting around faster (Phase 8). Jump from the map: a viewer taps a work's dot on the map, and the owner long-presses it (half a second) in the building editor, where a tap still selects a room. The map closes and you stand in front of the work, facing it: 1.8 m from a painting, or 2 m from a sculpture toward the middle of its room. If that spot is blocked (a narrow corridor, a pillar, another pedestal) a nearby free spot in the same room is used. A jump changes nothing in the gallery and is not an undo step.
+- Running: hold Shift on a computer; on a phone tap the new 🏃 button beside the joystick (tap again to walk), or pull your finger past the joystick's edge. Running is 5.5 m/s instead of 3, and still never passes through a wall.
+- The viewer's map now has its own help line (tap a work to go there, drag, pinch).
+- Browser test `tests/getaround.py` (viewer and owner on a phone-sized touch screen, desktop keyboard) and unit tests for where to stand and for the running speed limit.
 - A closer look at a sculpture (Phase 7), for viewers and for the owner when "מצב עריכה" is off. Tapping a sculpture, or its pedestal, shows it alone on a neutral gray background with its name and year. Drag with one finger or the mouse to turn it any way, the bottom too; pinch or use the mouse wheel to come up to four times closer; twist two fingers to tilt it; double tap or "⟲ איפוס" to return to the start, turned as it stands on its pedestal. ✕, Escape or the phone's back gesture return to the gallery. It uses the same graphics as the gallery and draws only while it moves, so it stays light on phones, and a sculpture already on this device is not downloaded again.
 - The back gesture now also closes the large view of a painting, instead of leaving the page.
 - Browser test `tests/sculpture.py` (phone-sized touch screen as a viewer, and desktop with the mouse) and unit tests for the turning and zoom rules.

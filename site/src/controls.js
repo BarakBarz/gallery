@@ -2,9 +2,12 @@
 /**
  * @file Input and camera in the 3D gallery: keyboard (WASD, arrows, undo shortcuts), drag to
  * look, tap to set the nail, long press or right click for the menu, the touch joystick,
- * walking with collision, and the first-person or third-person camera.
+ * walking and running with collision, and the first-person or third-person camera.
+ * Running: Shift held on a keyboard; on touch the 🏃 toggle, or the finger pulled past the
+ * joystick's edge.
  *
- * Owns: keys held, the look drag, the joystick vector, picking, the nail position, the view toggle.
+ * Owns: keys held, the look drag, the joystick vector, the run toggle, picking, the nail position,
+ * the view toggle.
  * Must not: change saved state directly (menus in art-menu.js do).
  * Depends on: global THREE, state.js, app.js, world.js, artworks.js (streaming), art-menu.js, room-panel.js,
  * work-view.js, dom.js.
@@ -17,6 +20,7 @@ import { cancelArtworkMove } from './app.js';
 import { openMenu, placeCarriedArtwork, placeCarriedPedestal } from './art-menu.js';
 import { updateStreaming } from './artworks.js';
 import { IS_COARSE_POINTER, byId } from './dom.js';
+import { RUN_SPEED_MPS, WALK_SPEED_MPS } from './layout.js';
 import { deleteSelectedRoom } from './room-panel.js';
 import { session } from './state.js';
 import { openWorkView } from './work-view.js';
@@ -35,8 +39,6 @@ import {
 
 /** @typedef {import('./state.js').PickHit} PickHit */
 
-/** Walking speed, meters per second. */
-const WALK_SPEED_MPS = 3;
 /** Picks farther than this are ignored, meters. */
 const MAX_PICK_DISTANCE_M = 16;
 /** Look sensitivity, radians per pixel dragged. */
@@ -56,8 +58,10 @@ const STREAMING_UPDATE_MS = 500;
 
 /** @type {Record<string, boolean>} Keys currently held, by KeyboardEvent.code. */
 const keysDown = {};
-/** Joystick deflection, -1..1 on each axis (x right, z down). */
-const joystick = { x: 0, z: 0 };
+/** Joystick deflection, -1..1 on each axis (x right, z down); `beyond` when the finger is past the pad's edge. */
+const joystick = { x: 0, z: 0, beyond: false };
+/** The 🏃 toggle on touch screens: run until tapped again. */
+let runToggled = false;
 /** @type {null | {x: number, y: number, moved: boolean, longPressed: boolean, timer?: number}} Current look drag on the 3D canvas. */
 let lookDrag = null;
 let frameCount = 0;
@@ -231,12 +235,19 @@ export function initControls(historyActions) {
     tapAt(event.clientX, event.clientY, true);
   });
 
-  // Touch joystick: 120 px pad, knob travel 40 px, full speed at 50 px from the center.
+  // Touch joystick: 120 px pad, knob travel 40 px, full speed at 50 px from the center, running
+  // past the pad's edge (60 px), so pulling further means "faster" without lifting the finger.
   const stick = byId('stick');
   const knob = byId('knob');
   /** @type {number|null} */
   let stickPointer = null;
-  if (IS_COARSE_POINTER) stick.style.display = 'block';
+  const runButton = byId('run');
+  if (IS_COARSE_POINTER) stick.style.display = runButton.style.display = 'block';
+  runButton.addEventListener('click', () => {
+    runToggled = !runToggled;
+    runButton.classList.toggle('on', runToggled);
+    runButton.setAttribute('aria-pressed', String(runToggled));
+  });
   /**
    * Update the joystick vector from a pointer position on the pad.
    *
@@ -248,6 +259,7 @@ export function initControls(historyActions) {
     const dx = (event.clientX - rect.left - 60) / 50;
     const dy = (event.clientY - rect.top - 60) / 50;
     const length = Math.min(1, Math.hypot(dx, dy));
+    joystick.beyond = Math.hypot(dx, dy) > 60 / 50;
     const angle = Math.atan2(dy, dx);
     joystick.x = Math.cos(angle) * length;
     joystick.z = Math.sin(angle) * length;
@@ -271,6 +283,7 @@ export function initControls(historyActions) {
     if (event.pointerId !== stickPointer) return;
     stickPointer = null;
     joystick.x = joystick.z = 0;
+    joystick.beyond = false;
     knob.style.transform = '';
   };
   stick.addEventListener('pointerup', releaseStick);
@@ -299,10 +312,11 @@ export function initControls(historyActions) {
 }
 
 /**
- * Advance one frame in the gallery: walk (each axis checked separately so you slide along
+ * Advance one frame in the gallery: walk or run (each axis checked separately so you slide along
  * walls), turn the avatar, move the lights now and then, and place the camera.
  *
- * @param {number} dt Seconds since the last frame (capped by the caller).
+ * @param {number} dt Seconds since the last frame, capped at MAX_FRAME_SECONDS (layout.js) by the
+ *   caller; that cap keeps a running step shorter than the player margin.
  * @returns {void}
  */
 export function updateGalleryFrame(dt) {
@@ -319,8 +333,10 @@ export function updateGalleryFrame(dt) {
   // Forward is (-sin(yaw), -cos(yaw)) on the x,z plane; right is perpendicular to it.
   const sinYaw = Math.sin(player.yaw);
   const cosYaw = Math.cos(player.yaw);
-  const vx = (-sinYaw * forward + cosYaw * right) * WALK_SPEED_MPS * dt;
-  const vz = (-cosYaw * forward - sinYaw * right) * WALK_SPEED_MPS * dt;
+  const running = keysDown.ShiftLeft || keysDown.ShiftRight || runToggled || joystick.beyond;
+  const speed = running ? RUN_SPEED_MPS : WALK_SPEED_MPS;
+  const vx = (-sinYaw * forward + cosYaw * right) * speed * dt;
+  const vz = (-cosYaw * forward - sinYaw * right) * speed * dt;
   if (canStand(player.x + vx, player.z)) player.x += vx;
   if (canStand(player.x, player.z + vz)) player.z += vz;
   if (length > 0.05) avatar.rotation.y = Math.atan2(vx, vz);

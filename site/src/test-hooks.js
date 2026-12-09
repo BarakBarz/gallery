@@ -11,7 +11,7 @@
  * Depends on: state.js, app.js, plan.js, room-panel.js, layout-io.js, panels.js, artworks.js,
  * work-view.js, sculpture-view.js, world.js.
  * Phase 7 adds `openWV`, `WV` (the closer look at a sculpture) and `R3` (frames the renderer drew)
- * for tests/sculpture.py.
+ * for tests/sculpture.py. Phase 8 adds `pitch` and `mode` ('gallery' or 'plan') for tests/getaround.py.
  * Exposing these is not a security concern: the browser already holds all of this data, and
  * access control lives in the database (docs/SECURITY.md).
  */
@@ -40,6 +40,8 @@ export function installTestHooks() {
     px: { get: () => session.player.x, set: (value) => (session.player.x = value) },
     pz: { get: () => session.player.z, set: (value) => (session.player.z = value) },
     yaw: { get: () => session.player.yaw, set: (value) => (session.player.yaw = value) },
+    pitch: { get: () => session.player.pitch, set: (value) => (session.player.pitch = value) },
+    mode: { get: () => session.mode },
     sel: { get: () => session.selectedRoomId, set: (value) => (session.selectedRoomId = value) },
     R3: { get: () => renderer.info.render.frame },
   };

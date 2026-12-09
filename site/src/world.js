@@ -19,6 +19,7 @@ import {
   computeCollisionBoxes,
   computeGeometry,
   isWalkable,
+  viewingSpot,
   wallExtent,
 } from './layout.js';
 import { session, state } from './state.js';
@@ -507,6 +508,35 @@ export function spawnInRoom(room) {
       }
     }
   }
+}
+
+/**
+ * Stand in front of a work and face it (the map's "jump to a work"). The spot comes from
+ * viewingSpot in layout.js, tested against the same collision boxes as walking.
+ *
+ * @param {'art'|'ped'} kind Image on a wall, or pedestal.
+ * @param {string} id Artwork or pedestal id.
+ * @returns {boolean} True if the work exists and the player was moved (session.player changes).
+ */
+export function standBeforeWork(kind, id) {
+  /** @type {import('./layout.js').ViewTarget|null} */
+  let target = null;
+  if (kind === 'art') {
+    const art = state.a.find((candidate) => candidate.id === id);
+    if (art) target = { kind, x: art.p[0], y: art.p[1], z: art.p[2], nx: art.n[0], nz: art.n[2], roomId: art.rid };
+  } else {
+    const pedestal = state.p.find((candidate) => candidate.id === id);
+    // Look at the top of the pedestal, where the sculpture stands (1.1 m is the default height).
+    if (pedestal) target = { kind, x: pedestal.x, y: (pedestal.ph || 1.1) + 0.3, z: pedestal.z, roomId: pedestal.rid };
+  }
+  if (!target) return false;
+  const spot = viewingSpot(
+    target,
+    { rooms: state.L.rooms, boxes: collisionBoxes, pedestals: state.p, ignorePedestalId: session.carriedPedestalId },
+    EYE_HEIGHT_M,
+  );
+  Object.assign(session.player, spot);
+  return true;
 }
 
 /**

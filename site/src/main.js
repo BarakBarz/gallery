@@ -23,6 +23,7 @@ import { startCloud } from './cloud-sync.js';
 import { IS_COARSE_POINTER, byId, onClick } from './dom.js';
 import { runGate, showAccount } from './gate.js';
 import { showExport, showTemplates } from './layout-io.js';
+import { MAX_FRAME_SECONDS } from './layout.js';
 import { initSettingsPanel, openSettings } from './panels.js';
 import { drawPlan, initPlan, openPlan, resizePlanCanvas } from './plan.js';
 import { createDefaultState, migrateSavedState, replaceState, session } from './state.js';
@@ -31,9 +32,6 @@ import { renderSculptureFrame } from './sculpture-view.js';
 import { installTestHooks } from './test-hooks.js';
 import { initWorkView } from './work-view.js';
 import { applyQuality, buildWorld, camera, fixPlayerPosition, renderer, resizeRenderer, scene } from './world.js';
-
-/** Longest frame step used for movement, seconds. Stops a jump after the tab was in the background. */
-const MAX_FRAME_SECONDS = 0.05;
 
 let lastFrameTime = performance.now();
 
@@ -82,6 +80,7 @@ function boot(account) {
     session.editEnabled = false;
     document.body.classList.add('viewer');
     byId('plan-open').textContent = '🗺 מפה';
+    byId('ph').textContent = 'הקשה על יצירה = מעבר אליה · גרירה = הזזה · צביטה = זום';
   }
   const historyActions = { undo, redo };
   initControls(historyActions);
