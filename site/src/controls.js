@@ -4,13 +4,14 @@
  * look, tap to set the nail, long press or right click for the menu, the touch joystick,
  * walking and running with collision, and the first-person or third-person camera.
  * Running: Shift held on a keyboard; on touch the 🏃 toggle, or the finger pulled past the
- * joystick's edge.
+ * joystick's edge. Speed ramps up and down briefly (gait.js); third person is slower and moves the
+ * figure of avatar.js; its camera follows smoothly and still never passes through a wall.
  *
- * Owns: keys held, the look drag, the joystick vector, the run toggle, picking, the nail position,
- * the view toggle.
+ * Owns: keys held, the look drag, the joystick vector, the run toggle, the player's velocity,
+ * picking, the nail position, the view toggle, the smoothed third-person camera.
  * Must not: change saved state directly (menus in art-menu.js do).
  * Depends on: global THREE, state.js, app.js, world.js, artworks.js (streaming), art-menu.js, room-panel.js,
- * work-view.js, dom.js.
+ * work-view.js, dom.js, gait.js, avatar.js.
  *
  * Viewer mode (`session.readOnly`): no nail and no menus; tapping or long-pressing a work opens it
  * larger (work-view.js). The same tap opens it for the admin when editing is off.
@@ -19,8 +20,10 @@
 import { cancelArtworkMove } from './app.js';
 import { openMenu, placeCarriedArtwork, placeCarriedPedestal } from './art-menu.js';
 import { updateStreaming } from './artworks.js';
+import { openAvatarPicker, prepareAvatar, updateAvatar } from './avatar.js';
 import { IS_COARSE_POINTER, byId } from './dom.js';
-import { RUN_SPEED_MPS, WALK_SPEED_MPS } from './layout.js';
+import { followPoint, rampVelocity } from './gait.js';
+import { RUN_SPEED_MPS, THIRD_PERSON_RUN_SPEED_MPS, THIRD_PERSON_WALK_SPEED_MPS, WALK_SPEED_MPS } from './layout.js';
 import { deleteSelectedRoom } from './room-panel.js';
 import { session } from './state.js';
 import { openWorkView } from './work-view.js';
@@ -51,6 +54,8 @@ const LONG_PRESS_MS = 550;
 /** Third-person camera distance behind the player, meters, and its wall margin. */
 const THIRD_PERSON_DISTANCE_M = 3;
 const CAMERA_MARGIN_M = 0.2;
+/** A camera target farther than this from the smoothed camera is jumped to, not followed (a jump to a work), meters. */
+const CAMERA_SNAP_M = 2;
 /** Lights are re-assigned to rooms every this many frames (cheap enough, not every frame). */
 const LIGHT_UPDATE_FRAMES = 20;
 /** Time between checks of what to load near the visitor, milliseconds. Time, not frames: slow phones have few frames. */
@@ -64,6 +69,10 @@ const joystick = { x: 0, z: 0, beyond: false };
 let runToggled = false;
 /** @type {null | {x: number, y: number, moved: boolean, longPressed: boolean, timer?: number}} Current look drag on the 3D canvas. */
 let lookDrag = null;
+/** The player's velocity after the speed ramp, meters per second (x, z). */
+let velocity = { x: 0, z: 0 };
+/** @type {{x: number, y: number, z: number}|null} Smoothed third-person camera position; null in first person. */
+let followCamera = null;
 let frameCount = 0;
 let lastStreamingUpdate = 0;
 const raycaster = new THREE.Raycaster();
@@ -154,6 +163,9 @@ function tapAt(sx, sy, wantsMenu) {
 function toggleView() {
   session.thirdPerson = !session.thirdPerson;
   byId('vb').textContent = session.thirdPerson ? '🧍 גוף שלישי' : '👁 POV';
+  // The figure picker only makes sense when the figure shows; the file loads on the first switch.
+  byId('avatar-pick').hidden = !session.thirdPerson;
+  if (session.thirdPerson) prepareAvatar();
 }
 
 /**
@@ -290,6 +302,7 @@ export function initControls(historyActions) {
   stick.addEventListener('pointercancel', releaseStick);
 
   byId('vb').addEventListener('click', toggleView);
+  byId('avatar-pick').addEventListener('click', openAvatarPicker);
   byId('menu-open').addEventListener('click', () => {
     if (!session.readOnly) openMenu();
   });
@@ -312,11 +325,13 @@ export function initControls(historyActions) {
 }
 
 /**
- * Advance one frame in the gallery: walk or run (each axis checked separately so you slide along
- * walls), turn the avatar, move the lights now and then, and place the camera.
+ * Advance one frame in the gallery: walk or run with a short speed ramp (each axis checked
+ * separately so you slide along walls), move and animate the figure in third person, move the
+ * lights now and then, and place the camera.
  *
  * @param {number} dt Seconds since the last frame, capped at MAX_FRAME_SECONDS (layout.js) by the
- *   caller; that cap keeps a running step shorter than the player margin.
+ *   caller; that cap keeps a running step shorter than the player margin, and the ramp never goes
+ *   faster than the running speed (gait.js), so it still holds.
  * @returns {void}
  */
 export function updateGalleryFrame(dt) {
@@ -334,12 +349,22 @@ export function updateGalleryFrame(dt) {
   const sinYaw = Math.sin(player.yaw);
   const cosYaw = Math.cos(player.yaw);
   const running = keysDown.ShiftLeft || keysDown.ShiftRight || runToggled || joystick.beyond;
-  const speed = running ? RUN_SPEED_MPS : WALK_SPEED_MPS;
-  const vx = (-sinYaw * forward + cosYaw * right) * speed * dt;
-  const vz = (-cosYaw * forward - sinYaw * right) * speed * dt;
-  if (canStand(player.x + vx, player.z)) player.x += vx;
-  if (canStand(player.x, player.z + vz)) player.z += vz;
-  if (length > 0.05) avatar.rotation.y = Math.atan2(vx, vz);
+  const speeds = session.thirdPerson
+    ? { walk: THIRD_PERSON_WALK_SPEED_MPS, run: THIRD_PERSON_RUN_SPEED_MPS }
+    : { walk: WALK_SPEED_MPS, run: RUN_SPEED_MPS };
+  const speed = running ? speeds.run : speeds.walk;
+  velocity = rampVelocity(
+    velocity,
+    { x: (-sinYaw * forward + cosYaw * right) * speed, z: (-cosYaw * forward - sinYaw * right) * speed },
+    dt,
+  );
+  const startX = player.x;
+  const startZ = player.z;
+  // A blocked axis loses its speed, so pushing into a wall does not store up momentum.
+  if (canStand(player.x + velocity.x * dt, player.z)) player.x += velocity.x * dt;
+  else velocity.x = 0;
+  if (canStand(player.x, player.z + velocity.z * dt)) player.z += velocity.z * dt;
+  else velocity.z = 0;
   if (++frameCount % LIGHT_UPDATE_FRAMES === 0) updateRoomLights();
   if (performance.now() - lastStreamingUpdate >= STREAMING_UPDATE_MS) {
     lastStreamingUpdate = performance.now();
@@ -347,21 +372,36 @@ export function updateGalleryFrame(dt) {
   }
   avatar.visible = session.thirdPerson;
   avatar.position.set(player.x, 0, player.z);
-  if (session.thirdPerson) {
-    // Pull the camera in from 3 m until it is clear of walls, so it never clips through one.
-    let distance = THIRD_PERSON_DISTANCE_M;
-    let x;
-    let z;
-    const horizontal = Math.cos(player.pitch);
-    do {
-      x = player.x + sinYaw * distance * horizontal;
-      z = player.z + cosYaw * distance * horizontal;
-      distance -= 0.25;
-    } while (distance > 0.4 && !canStand(x, z, CAMERA_MARGIN_M));
-    camera.position.set(x, Math.max(0.4, Math.min(3.6, EYE_HEIGHT_M - 3 * Math.sin(player.pitch))), z);
-    camera.lookAt(player.x, 1.4, player.z);
-  } else {
+  if (!session.thirdPerson) {
+    followCamera = null;
     camera.position.set(player.x, EYE_HEIGHT_M, player.z);
     camera.rotation.set(player.pitch, player.yaw, 0);
+    return;
   }
+  // Pull the camera in from 3 m until it is clear of walls, so it never clips through one: coarse
+  // steps first, then 5 cm steps near the figure, where a backed-up player needs them. If nothing is
+  // clear (the player pressed into a corner), the camera stands where the player does.
+  let x = player.x;
+  let z = player.z;
+  const horizontal = Math.cos(player.pitch);
+  for (let distance = THIRD_PERSON_DISTANCE_M; distance >= 0.1; distance -= distance > 0.5 ? 0.25 : 0.05) {
+    const tryX = player.x + sinYaw * distance * horizontal;
+    const tryZ = player.z + cosYaw * distance * horizontal;
+    if (canStand(tryX, tryZ, CAMERA_MARGIN_M)) {
+      x = tryX;
+      z = tryZ;
+      break;
+    }
+  }
+  const target = { x, y: Math.max(0.4, Math.min(3.6, EYE_HEIGHT_M - 3 * Math.sin(player.pitch))), z };
+  // Follow smoothly; jump when far (just switched view, or a jump to a work), and fall back to the
+  // checked target whenever the smoothed point would sit inside a wall's margin.
+  const far = !followCamera || Math.hypot(target.x - followCamera.x, target.z - followCamera.z) > CAMERA_SNAP_M;
+  let next = far ? target : followPoint(/** @type {any} */ (followCamera), target, dt);
+  if (!canStand(next.x, next.z, CAMERA_MARGIN_M)) next = target;
+  followCamera = next;
+  camera.position.set(next.x, next.y, next.z);
+  camera.lookAt(player.x, 1.4, player.z);
+  const moved = dt > 0 ? { x: (player.x - startX) / dt, z: (player.z - startZ) / dt } : { x: 0, z: 0 };
+  updateAvatar(dt, moved, speeds, Math.hypot(next.x - player.x, next.z - player.z));
 }

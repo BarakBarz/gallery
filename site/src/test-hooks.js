@@ -9,15 +9,18 @@
  *
  * Owns: nothing; it only exposes. Must not: be used by app code.
  * Depends on: state.js, app.js, plan.js, room-panel.js, layout-io.js, panels.js, artworks.js,
- * work-view.js, sculpture-view.js, world.js.
+ * work-view.js, sculpture-view.js, world.js, avatar.js.
  * Phase 7 adds `openWV`, `WV` (the closer look at a sculpture) and `R3` (frames the renderer drew)
  * for tests/sculpture.py. Phase 8 adds `pitch` and `mode` ('gallery' or 'plan') for tests/getaround.py.
+ * Phase 9 adds `AV` (the figure: which, loaded, clip weights and rates, opacity) and `CAM` (camera
+ * position) for tests/avatar.py.
  * Exposing these is not a security concern: the browser already holds all of this data, and
  * access control lives in the database (docs/SECURITY.md).
  */
 
 import { recordHistory, redo, snapshot, undo } from './app.js';
 import { rebuildArtworks } from './artworks.js';
+import { avatarInfo } from './avatar.js';
 import { applyTemplate, importFromText, showExport } from './layout-io.js';
 import { setQuality } from './panels.js';
 import { closePlan, openPlan, setTool, toScreenX, toScreenY } from './plan.js';
@@ -25,7 +28,7 @@ import { renderRoomPanel, rotateSelectedRoom, scaleSelectedRoom } from './room-p
 import { sculptureViewInfo } from './sculpture-view.js';
 import { history, session, state } from './state.js';
 import { openWorkView } from './work-view.js';
-import { renderer } from './world.js';
+import { camera, renderer } from './world.js';
 
 /**
  * Define the legacy globals on window.
@@ -44,6 +47,7 @@ export function installTestHooks() {
     mode: { get: () => session.mode },
     sel: { get: () => session.selectedRoomId, set: (value) => (session.selectedRoomId = value) },
     R3: { get: () => renderer.info.render.frame },
+    CAM: { get: () => camera.position.toArray() },
   };
   /** @type {Record<string, (...args: any[]) => any>} */
   const functions = {
@@ -66,6 +70,7 @@ export function installTestHooks() {
     setQ: setQuality,
     openWV: openWorkView,
     WV: sculptureViewInfo,
+    AV: avatarInfo,
   };
   for (const [name, descriptor] of Object.entries(properties)) {
     Object.defineProperty(window, name, { ...descriptor, configurable: true });

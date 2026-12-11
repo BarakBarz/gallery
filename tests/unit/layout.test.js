@@ -6,6 +6,8 @@ import {
   PLAYER_MARGIN_M,
   RUN_SPEED_MPS,
   TEMPLATES,
+  THIRD_PERSON_RUN_SPEED_MPS,
+  THIRD_PERSON_WALK_SPEED_MPS,
   WALK_SPEED_MPS,
   computeCollisionBoxes,
   computeGeometry,
@@ -306,4 +308,6 @@ test('running: one capped frame step stays shorter than the player margin', () =
   assert.ok(RUN_SPEED_MPS * MAX_FRAME_SECONDS < PLAYER_MARGIN_M);
   assert.ok(WALK_SPEED_MPS * MAX_FRAME_SECONDS < PLAYER_MARGIN_M);
   assert.ok(Math.abs(RUN_SPEED_MPS / WALK_SPEED_MPS - 1.83) < 0.01);
+  // Third person is slower, so it is inside the same limit.
+  assert.ok(THIRD_PERSON_RUN_SPEED_MPS < RUN_SPEED_MPS && THIRD_PERSON_WALK_SPEED_MPS < WALK_SPEED_MPS);
 });

@@ -438,6 +438,14 @@ export const WALK_SPEED_MPS = 3;
 /** Running speed (Shift, or the 🏃 toggle on touch), meters per second. */
 export const RUN_SPEED_MPS = 5.5;
 /**
+ * Walking and running speeds in third person, meters per second (Phase 9, owner's choice). The
+ * figure has short legs: at 3 and 5.5 m/s its feet could only keep their grip by stepping about
+ * four times faster than its own clips, which looks frantic. At these speeds it steps a little
+ * under twice as fast as its clips (gait.js). First person keeps the faster speeds above.
+ */
+export const THIRD_PERSON_WALK_SPEED_MPS = 1.6;
+export const THIRD_PERSON_RUN_SPEED_MPS = 3.2;
+/**
  * Longest frame step used for movement, seconds. Stops a jump after the tab was in the background.
  * Keep RUN_SPEED_MPS * MAX_FRAME_SECONDS below PLAYER_MARGIN_M (now 0.275 < 0.3 m): collision is
  * checked only at the end of each step, so a longer step could carry the player through a 0.2 m

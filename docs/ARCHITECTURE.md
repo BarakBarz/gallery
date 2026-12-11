@@ -74,6 +74,14 @@ Artwork images use unlit materials with tone mapping off, so colors stay true.
 
 **Speed** (Phase 8, constants in `layout.js`): walking 3 m/s, running 5.5 m/s. Running is Shift on a keyboard; on touch the 🏃 toggle beside the joystick (`#run`, on until tapped again) or the finger pulled past the joystick pad's edge (60 px from its center; full walking speed is at 50 px). Each frame moves at most `MAX_FRAME_SECONDS` (0.05 s, the cap in `main.js`), and collision is checked only at the end of a step, so a step must stay shorter than the player margin: running gives 0.275 m < 0.3 m, and walls (0.2 m thick, 0.3 m margin on each side) can never be stepped over. A unit test fails if a speed change breaks this.
 
+**Speed ramp and third person** (Phase 9). The player's velocity eases toward the input's (`rampVelocity` in `gait.js`, time constants 0.06 s speeding up and 0.04 s slowing down, exponential so frame-rate independent). The result is a blend of the old and the target velocity, so it is never faster than the running speed and the step limit above still holds. A blocked axis loses its speed. Third person uses slower speeds (`THIRD_PERSON_WALK_SPEED_MPS` 1.6, `THIRD_PERSON_RUN_SPEED_MPS` 3.2 in `layout.js`, ADR-031), because the figure's short legs could only keep a grip at 3 and 5.5 m/s by stepping about four times faster than its clips.
+
+**Walking figure** (Phase 9, `avatar.js`). The avatar group of `world.js` holds the simple figure (body, head, nose) and, once loaded, the chosen figure (ADR-030): one of five Quaternius figures in `site/assets/avatar/` that share one skeleton and three clips (`Idle`, `Walk`, `Run`). Only the chosen file is fetched, on the first switch to third person or when picked, and each parsed figure is kept for the session; a failed load keeps the simple figure and only warns in the console. Figures are scaled to 1.7 m from their bones, not their bounding box (a quantized skinned mesh's box is meaningless); skinned meshes are never frustum-culled. Each frame in third person, `updateGalleryFrame` passes the velocity the player really moved (after collision) to `updateAvatar`: `gaitWeights` blends idle, walk and run by that speed, `playbackRates` sets each clip's rate to speed over the clip's own speed (`WALK_CLIP_SPEED_MPS` 0.88, `RUN_CLIP_SPEED_MPS` 1.65, measured from the foot bones), clamped to 0.5..2.2, so the planted foot stays still. The figure turns toward its walking direction (`turnToward`, shortest way, 0.05 s time constant), not with the camera. Nothing runs in first person or while the sculpture view is open (the frame loop does not call `updateGalleryFrame` then).
+
+**Third-person camera.** Distances from 3 m down are tried in 0.25 m steps, then 5 cm steps below 0.5 m, until one is 0.2 m clear of walls (`canStand` with the camera margin); if none is, the camera stands at the player. The camera then follows that target smoothly (`followPoint`, 0.05 s), jumps when it is more than 2 m away (switching view, a jump to a work), and falls back to the checked target if the smoothed point is not clear. Closer than 0.9 m, the figure's materials turn 35% opaque (`figureOpacity`).
+
+**Figure picker.** "🧍 דמות" (`#avatar-pick`, shown only in third person, for viewers too) opens the menu panel with a preview picture and Hebrew name per figure. A pick swaps the figure in place and is stored in `localStorage` under `gal.avatar` (the file name without `.glb`); a missing or unknown value means the Knight. It is not part of `state` and never reaches the database.
+
 **Jump to a work** (Phase 8). `viewingSpot(target, world)` in `layout.js` (pure, unit tested) picks where to stand: 1.8 m in front of an image along its wall normal, or 2 m from a pedestal toward its room's center (from the south if the pedestal is at the very center). A candidate must be walkable, inside the work's room, and for an image at least 0.7 m in front of its wall (so never behind it, in the next room). If the preferred point fails: nearer points on the same line (0.1 m steps down to 0.7 m, for a narrow corridor), then rings around it (0.25 m apart up to 4 m, for a pillar or pedestal in the way), then the room's center spiraling out (as `spawnInRoom`). The result always faces the work: `yaw = atan2(-dx, -dz)` toward it, and a pitch toward its height (an image's center, or 0.3 m above a pedestal's top), clamped to ±1 rad. `standBeforeWork(kind, id)` in `world.js` feeds it the live collision boxes and sets `session.player`. On the map (`plan.js`), a viewer taps a dot (within 24 px; a pan that moved 8 px or more is not a tap); the admin long-presses one for 500 ms in the select tool, since a tap there selects or drags a room, and moving 4 px (the room drag's dead zone) cancels it. The jump closes the plan first (which rebuilds the world after edits), then places the player. It is not an undo step and saves nothing.
 
 ## 8. Cloud storage and sync (Phase 3)
@@ -125,7 +133,7 @@ Only with a backend configured. SPEC.md section 3 is the flow; this is where eac
 | `invite-rules.js` | pure | invite token and hash, `inviteLink`, `readInviteFragment`, `clampMaxUses`, `cleanLabel`, `inviteState`, `parseRedeemReason`, `redeemMessage` |
 | `error-rules.js` | pure | `classifyCloudError`, `cloudErrorMessage`, `saveErrorText`, `viewerErrorText`, `checkStorageRoom`, `quotaWarnings` |
 | `cloud-rules.js` | pure | upload limits, image sizes, `objectPath`, row mapping (`workFromRow`, `workToRow`, `galleryColumns`), `firstVisitBytes`, `chooseStart`, `createSaveQueue` |
-| `layout.js` | pure | templates, `computeGeometry`, `doorPosition`, `wallExtent`, `computeCollisionBoxes`, `isWalkable`, `viewingSpot`, walking and running speeds, `roomIdAt`, `roomIdsWithin`, `validateLayoutImport` |
+| `layout.js` | pure | templates, `computeGeometry`, `doorPosition`, `wallExtent`, `computeCollisionBoxes`, `isWalkable`, `viewingSpot`, walking and running speeds (first and third person), `roomIdAt`, `roomIdsWithin`, `validateLayoutImport` |
 | `edit.js` | pure | `applyRoomEdit`, `mapAxis`, snapping, `draggedRect`, `scaledRect`, `rotatedRect`, `makeDoor` |
 | `hang.js` | pure | where a frame hangs: `placeOnWall`, `wallFace`, `lintelFace`, `pillarFace`, `frameOuterSize`, `resizedPosition` |
 | `history.js` | pure | undo/redo stacks and snapshots |
@@ -138,12 +146,14 @@ Only with a backend configured. SPEC.md section 3 is the flow; this is where eac
 | `media.js` | browser | thumbnail, full image and model bytes of a work in either mode; image resize and encode for upload; content hash |
 | `gate.js` | UI | the `#gate` overlay: sign-in (Google, email code), invite redemption, no-access and error screens; the account row in settings |
 | `share.js` | UI | the admin's `#share` panel: create a link, show it once, lists of links and viewers with revoke and remove |
+| `gait.js` | pure | walking rules: `rampVelocity`, `gaitWeights`, `playbackRates`, `turnToward`, `followPoint`, `figureOpacity`, clip speeds |
 | `inspect-rules.js` | pure | closer look at a sculpture: quaternions, `dragRotation`, `rollRotation`, `twoFingerChange`, `pinchZoom`, `wheelZoom`, `fitDistance`, `startView`, `isDoubleTap` |
 | `work-view.js` | UI | the `#work-view` overlay: one work larger, with name and year; its history entry for the back gesture |
 | `sculpture-view.js` | Three.js / UI | the sculpture's closer look: small scene, camera, lights, gestures, render on demand with the gallery's renderer |
 | `dom.js` | browser | `byId`, `el` (safe element builder), `button`, `IS_COARSE_POINTER` |
 | `textures.js` | Three.js | procedural floor, shadow and glow textures |
 | `world.js` | Three.js | renderer, scene, camera, lights, building meshes, collision boxes, `canStand`, `standBeforeWork`, quality |
+| `avatar.js` | Three.js / UI | the third-person figure: list of figures, loading, clip mixing, turning, fading, the `🧍 דמות` picker, the choice in `localStorage` |
 | `artworks.js` | Three.js | frames, labels, pedestals, GLB models, loading by distance (`updateStreaming`) |
 | `app.js` | glue | `save`, `snapshot`, `recordHistory`, `commitPlanEdit`, `finishGalleryEdit`, `cancelArtworkMove`, `afterChange`, `undo`, `redo` |
 | `cloud-sync.js` | glue / UI | cloud start (admin, or read-only for a viewer), save queue and `#sync` mark, conflicts, upload / rename / delete in the cloud, the `#cloud` settings section, migration |
@@ -152,8 +162,8 @@ Only with a backend configured. SPEC.md section 3 is the flow; this is where eac
 | `room-panel.js` | UI | room properties panel `#pp` and room-level edits |
 | `layout-io.js` | UI | templates menu, export and import |
 | `plan.js` | UI | plan canvas, view, gestures, door tool, jump to a work's dot, `drawPlan` |
-| `controls.js` | UI | keyboard, look drag, joystick, run toggle, picking, walking and running, camera |
-| `test-hooks.js` | test | legacy global names for `tests/smoke.py` (ADR-010) |
+| `controls.js` | UI | keyboard, look drag, joystick, run toggle, picking, walking and running with the speed ramp, first- and third-person camera |
+| `test-hooks.js` | test | legacy global names for `tests/smoke.py` (ADR-010), plus hooks for later browser tests (`AV`, `CAM` for `tests/avatar.py`) |
 | `main.js` | entry | local-only or gated start, boot order, toolbar wiring, resize, frame loop |
 | `globals.d.ts` | types | declares the `THREE` global for the type checker; never loaded by the browser |
 

@@ -128,6 +128,9 @@ jobs:
       - name: Getting around faster test (jump from the map, running; phone-sized touch screen and desktop)
         if: needs.reuse.outputs.docs_only != 'true'
         run: python3 tests/getaround.py http://localhost:8080/
+      - name: Walking figure test (third person, figure picker; phone-sized touch screen)
+        if: needs.reuse.outputs.docs_only != 'true'
+        run: python3 tests/avatar.py http://localhost:8080/
       - name: Sign-in gate test (fake Supabase, no real project touched)
         if: needs.reuse.outputs.docs_only != 'true'
         run: python3 tests/gate.py http://localhost:8080/
