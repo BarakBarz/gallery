@@ -121,7 +121,10 @@ export const nailMarker = new THREE.Mesh(
 nailMarker.visible = false;
 scene.add(nailMarker);
 
-/** Simple third-person figure: body, head, nose (the nose shows which way it faces). */
+/**
+ * Third-person figure group. Holds the simple figure below (body, head, nose; the nose shows which
+ * way it faces), shown until the chosen figure of avatar.js has loaded, or if it fails to load.
+ */
 export const avatar = new THREE.Group();
 {
   const body = new THREE.Mesh(

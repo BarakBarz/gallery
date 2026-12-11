@@ -4,7 +4,15 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 
 ## [Unreleased]
 
+### Changed
+- In third person, walking is 1.6 m/s and running 3.2 m/s, so the figure's steps look natural. First person keeps 3 and 5.5 m/s.
+- Walking and running now ramp up and down over about a fifth of a second instead of starting and stopping at once, in first person too.
+- The third-person camera now gets closer in small steps when you stand right in front of a wall, so it never ends up inside the wall.
+
 ### Added
+- A figure that really walks (Phase 9). In third person ("🧍 גוף שלישי") the simple doll is replaced by a real figure that stands, walks and runs, with its steps matched to how fast it moves so the feet do not slide. It speeds up and stops in a fraction of a second, turns smoothly toward where it walks, and slows its steps when it walks into a wall. The camera follows it smoothly and still never goes through a wall; when the camera has to come very close, the figure turns see-through so it does not block the view.
+- Choose your figure: in third person a new "🧍 דמות" button offers five figures (knight, casual, worker, suit, young doctor). Each visitor picks their own; the choice is kept on their device only and changes nothing in the gallery. Only the chosen figure is downloaded (200 to 330 KB), and only when third person is first used.
+- Browser test `tests/avatar.py` (phone-sized touch screen, a missing figure file, a viewer) and unit tests for the walking rules (`gait.js`).
 - Getting around faster (Phase 8). Jump from the map: a viewer taps a work's dot on the map, and the owner long-presses it (half a second) in the building editor, where a tap still selects a room. The map closes and you stand in front of the work, facing it: 1.8 m from a painting, or 2 m from a sculpture toward the middle of its room. If that spot is blocked (a narrow corridor, a pillar, another pedestal) a nearby free spot in the same room is used. A jump changes nothing in the gallery and is not an undo step.
 - Running: hold Shift on a computer; on a phone tap the new 🏃 button beside the joystick (tap again to walk), or pull your finger past the joystick's edge. Running is 5.5 m/s instead of 3, and still never passes through a wall.
 - The viewer's map now has its own help line (tap a work to go there, drag, pinch).

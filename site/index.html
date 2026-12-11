@@ -233,6 +233,31 @@
       #run.on {
         background: var(--ac);
       }
+      /* Figure picker (avatar.js), shown in the menu panel: a preview and a name per figure. */
+      .figs {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+        gap: 8px;
+        margin: 10px 0 4px;
+      }
+      .fig {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        min-height: 44px;
+        padding: 6px 4px 8px;
+      }
+      .fig img {
+        width: 100%;
+        max-width: 100px;
+        height: auto;
+        aspect-ratio: 100 / 130;
+      }
+      .fig.on {
+        border-color: var(--ac);
+        box-shadow: 0 0 0 2px var(--ac);
+      }
       #knob {
         position: absolute;
         width: 50px;
@@ -560,7 +585,8 @@
     <canvas id="c3"></canvas>
     <div id="vg"></div>
     <div class="bar" id="bar">
-      <button id="settings-open">⚙️</button><button id="vb">👁 POV</button><button id="menu-open">🖼</button
+      <button id="settings-open">⚙️</button><button id="vb">👁 POV</button
+      ><button id="avatar-pick" hidden>🧍 דמות</button><button id="menu-open">🖼</button
       ><button id="plan-open">🗺 מבנה</button><button id="u1">↶</button><button id="r1">↷</button>
     </div>
     <div id="stick"><div id="knob"></div></div>

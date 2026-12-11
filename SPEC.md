@@ -124,7 +124,8 @@ Same rules as above: one phase per session, tests and docs in the same change, s
 - **Walking that looks real.** Play the clips with `THREE.AnimationMixer` (core three.js r128, no new library).
   - Blend idle, walk and run by the speed the player really moved this frame, after collision, not by the stick. Pushing into a wall slows the steps instead of walking in place.
   - Playback rate = real speed / the clip's own speed (stride length / cycle time, measured once per clip and written as a named constant with a comment), so the feet do not slide.
-  - Short speed ramps: full speed after about 0.2 s, standing after about 0.12 s, in both first and third person. Keep the Phase 8 rule: the largest step per frame stays below the 0.3 m player margin.
+  - Short speed ramps: full speed after about 0.2 s, standing after about 0.12 s, in both first and third person.
+  - Decided by the owner on 2026-12-11 while building: third person walks at 1.6 m/s and runs at 3.2 m/s (first person keeps 3 and 5.5), so the short-legged figures can step naturally with their feet gripping. See ADR-031. Keep the Phase 8 rule: the largest step per frame stays below the 0.3 m player margin.
   - The figure turns toward where it walks gradually (shortest way round, about 0.15 s for a half turn), not at once.
   - Update the mixer only when the figure is visible; nothing runs in first person or while the sculpture view is open. No allocations per frame.
 - **Camera.** In third person the camera follows smoothly (about 0.15 s lag) and the wall check from today stays, done on the smoothed position, so it still never passes through a wall. When the camera is pulled closer than about 0.9 m, the figure becomes semi-transparent so it does not hide the view.
