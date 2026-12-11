@@ -23,20 +23,29 @@ export const DECELERATE_TAU_S = 0.04;
 /** Below this speed the figure stands (idle only), meters per second. */
 export const IDLE_BELOW_MPS = 0.15;
 
+/** Height the figures are scaled to, meters. 1.7 at first; the owner asked for a smaller figure (2026-12-11). */
+export const FIGURE_HEIGHT_M = 1.5;
+/**
+ * Measured once from the foot bones of the Quaternius figures (all five share one skeleton and
+ * clips), in the file's own units: Walk moves the planted foot about 1.6 units/s, Run about 3.0,
+ * and the figures are about 3.1 units tall. Re-measure if another figure set is added.
+ */
+const WALK_CLIP_SPEED_UNITS = 1.6;
+const RUN_CLIP_SPEED_UNITS = 3.0;
+const FIGURE_HEIGHT_UNITS = 3.1;
 /**
  * The figures' own clip speeds: how fast the body would travel for the planted foot to stay still
- * at playback rate 1, meters per second, for a figure scaled to FIGURE_HEIGHT_M. Measured once
- * from the foot bones of the Quaternius figures (all five share one skeleton and clips): Walk
- * moves the planted foot about 1.6 units/s, Run about 3.0, and the figures are about 3.1 units
- * tall, so 1.6 * 1.7 / 3.1 and 3.0 * 1.7 / 3.1. Re-measure if another figure set is added.
+ * at playback rate 1, meters per second, at FIGURE_HEIGHT_M. A smaller figure takes shorter steps,
+ * so these shrink with it (about 0.77 and 1.45 m/s at 1.5 m).
  */
-export const WALK_CLIP_SPEED_MPS = 0.88;
-export const RUN_CLIP_SPEED_MPS = 1.65;
-/** Height the figures are scaled to, meters. */
-export const FIGURE_HEIGHT_M = 1.7;
-/** Playback rates are kept in this range; outside it a clip looks frozen or frantic. */
+export const WALK_CLIP_SPEED_MPS = (WALK_CLIP_SPEED_UNITS * FIGURE_HEIGHT_M) / FIGURE_HEIGHT_UNITS;
+export const RUN_CLIP_SPEED_MPS = (RUN_CLIP_SPEED_UNITS * FIGURE_HEIGHT_M) / FIGURE_HEIGHT_UNITS;
+/**
+ * Playback rates are kept in this range; outside it a clip looks frozen or frantic. The top allows
+ * the 1.5 m figure to keep its grip at the third-person running speed (3.2 / 1.45 = 2.2).
+ */
 export const MIN_PLAYBACK_RATE = 0.5;
-export const MAX_PLAYBACK_RATE = 2.2;
+export const MAX_PLAYBACK_RATE = 2.4;
 
 /** Time constant of the figure's turn toward its walking direction, seconds (a half turn in about 0.15 s). */
 export const TURN_TAU_S = 0.05;

@@ -32,8 +32,9 @@ OUT = ROOT / "tests" / "out"
 OUT.mkdir(exist_ok=True)
 PHONE = {"width": 390, "height": 844}
 EXPECTED_CONSOLE = ("Failed to load resource",)
-WALK_CLIP_SPEED = 0.88  # gait.js WALK_CLIP_SPEED_MPS
-RUN_CLIP_SPEED = 1.65  # gait.js RUN_CLIP_SPEED_MPS
+FIGURE_HEIGHT = 1.5  # gait.js FIGURE_HEIGHT_M
+WALK_CLIP_SPEED = 1.6 * FIGURE_HEIGHT / 3.1  # gait.js WALK_CLIP_SPEED_MPS
+RUN_CLIP_SPEED = 3.0 * FIGURE_HEIGHT / 3.1  # gait.js RUN_CLIP_SPEED_MPS
 fails = []
 
 

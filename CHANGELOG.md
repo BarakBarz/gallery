@@ -5,6 +5,7 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 ## [Unreleased]
 
 ### Changed
+- The walking figure is a little smaller (1.5 m instead of 1.7 m), so it hides less of the view. Its steps are adjusted to match, so the feet still do not slide.
 - In third person, walking is 1.6 m/s and running 3.2 m/s, so the figure's steps look natural. First person keeps 3 and 5.5 m/s.
 - Walking and running now ramp up and down over about a fifth of a second instead of starting and stopping at once, in first person too.
 - The third-person camera now gets closer in small steps when you stand right in front of a wall, so it never ends up inside the wall.
