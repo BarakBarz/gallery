@@ -119,6 +119,13 @@ async def main():
         async def dot(page, x, z):
             return await page.evaluate(f"()=>[SX({x}),SY({z})]")
 
+        async def frames(page, n):
+            """Wait for n more frames of app time. Since Phase 9 the speed eases in and out over about
+            0.2 s of app time; waiting by the clock gives a slow CI machine only a few frames, so the
+            last run's speed could still carry into the next measurement."""
+            start = await page.evaluate("()=>R3")
+            await page.wait_for_function(f"()=>R3>={start + n}", timeout=60000, polling=16)
+
         # ------------------------------------------------------------ 1. viewer taps a dot on the map
         ctx, pg, errs = await new_page(PHONE, True, True)
         cdp = await ctx.new_cdp_session(pg)
@@ -224,10 +231,10 @@ async def main():
         async def push_stick(dy, seconds=1.0):
             """Hold the joystick dy px above its center for a while; return the speed (m/s of app time)."""
             await ev("()=>{px=3;pz=-3;yaw=-Math.PI/2}")  # room 1, facing +x, clear of the pillar
-            await pg.wait_for_timeout(200)
+            await frames(pg, 20)  # standing still again after the last run's ramp down
             await cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": stick[0], "y": stick[1], "id": 5}]})
             await cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": stick[0], "y": stick[1] - dy, "id": 5}]})
-            await pg.wait_for_timeout(100)
+            await frames(pg, 24)  # past the speed ramp
             x0, z0, f0 = await ev("()=>[px,pz,R3]")
             await pg.wait_for_timeout(int(seconds * 1000))
             x1, z1, f1 = await ev("()=>[px,pz,R3]")
@@ -262,10 +269,10 @@ async def main():
 
         async def hold(keys, seconds, x=3, z=-3, yaw=-math.pi / 2):
             await ev(f"()=>{{px={x};pz={z};yaw={yaw}}}")
-            await pg.wait_for_timeout(200)
+            await frames(pg, 20)  # standing still again after the last run's ramp down
             for k in keys:
                 await pg.keyboard.down(k)
-            await pg.wait_for_timeout(100)
+            await frames(pg, 24)  # past the speed ramp
             x0, z0, f0 = await ev("()=>[px,pz,R3]")
             await pg.wait_for_timeout(int(seconds * 1000))
             x1, z1, f1 = await ev("()=>[px,pz,R3]")
