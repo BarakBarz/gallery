@@ -1,0 +1,17 @@
+knight.glb
+
+Source: "Ultimate Animated Character Pack" by Quaternius (quaternius.com),
+character Knight_Male, glTF version.
+License: CC0 1.0 Universal (public domain dedication).
+https://creativecommons.org/publicdomain/zero/1.0/
+No attribution is required; it is given here as a courtesy.
+
+Changes made for this gallery (2026-12-11):
+- kept only the Idle, Walk and Run clips (the pack has 17),
+- resampled the clips, removed unused data, quantized the mesh
+  (KHR_mesh_quantization), saved as binary glTF,
+- set the "Skin" material to a light tone (#f1c9a5); the file had it almost black.
+Size: about 230 KB, 2,992 triangles, one skinned mesh, no textures.
+
+The pack's own License.txt could not be downloaded at the time (Google Drive
+quota). The owner should check it says CC0 and may add it next to this file.
