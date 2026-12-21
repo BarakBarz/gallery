@@ -4,7 +4,12 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 
 ## [Unreleased]
 
+### Added
+- The works screen shows the works as a grid of cards, with a search by name or year and filters: all, pictures, sculptures, in the gallery, not in the gallery. Each card says whether the work is shown.
+- Tapping a card opens the work on its own: a large picture, name, year or age, where it is shown, and delete.
+
 ### Changed
+- Deleting a work always asks first, also without the cloud, and says when the work will also be taken off the walls.
 - A new main menu: a bar at the bottom on phones and a rail at the side on wide screens, with "היצירות", "הוספה", "מבנה" and "הגדרות". Uploading moved out of the settings into "הוספה", and the list of works (names, years, delete) has its own screen.
 - A tidier settings screen: graphics quality as three buttons, and a bar showing how much cloud storage is used.
 
