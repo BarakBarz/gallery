@@ -192,7 +192,7 @@ async def main():
         # ------------------------------------------------------------ 4. check 10 on a phone
         await guest.wait_for_timeout(1500)
         await guest.screenshot(path=str(OUT / "viewer_3d_phone.png"))
-        for sel in ("#u1", "#r1", "#menu-open"):
+        for sel in ("#u1", "#r1", "#menu-open", "#lib-open", "#add-open"):
             check(f"viewer: {sel} hidden", not await visible(guest, sel))
         for sel in ("#settings-open", "#vb", "#plan-open", "#stick"):
             check(f"viewer: {sel} shown", await visible(guest, sel))
@@ -265,7 +265,7 @@ async def main():
             check(f"viewer settings: {sel} not shown", not await visible(guest, sel))
         check("viewer settings: quality and sign-out shown", await visible(guest, "#qs") and await visible(guest, "#sign-out"))
         await guest.screenshot(path=str(OUT / "viewer_settings_phone.png"))
-        await guest.select_option("#qs", "0")
+        await guest.click('#qs button[data-q="0"]')
         check("viewer: quality kept on the device", await guest.evaluate("()=>localStorage.getItem('gallery-quality')") == "0")
         await guest.click("#sp-close")
 

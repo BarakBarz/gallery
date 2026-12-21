@@ -1,9 +1,9 @@
 // @ts-check
 /**
- * @file Bottom sheet panels: the shared menu panel (#mp) used by the 3D menu, templates and
- * export, and the settings panel (#sp) with upload, edit mode, quality and the works list.
+ * @file Panels and screens: the shared menu panel (#mp) used by the 3D menu, templates and
+ * export, and the three screens of the main menu: add (#add), works (#lib) and settings (#sp).
  *
- * Owns: opening and closing #mp and #sp, the works list, uploads, the quality setting.
+ * Owns: opening and closing these, the works list, uploads, the quality setting.
  * Must not: contain editing rules for rooms or art (see art-menu.js, room-panel.js).
  * Depends on: dom.js, state.js, app.js, artworks.js, world.js, media.js, cloud-sync.js.
  *
@@ -33,14 +33,17 @@ const MAX_IMAGE_SIDE_PX = 1400;
 /** JPEG quality of resized uploads. */
 const JPEG_QUALITY = 0.85;
 
+/** Every panel that closePanels hides. */
+const PANEL_IDS = ['mp', 'add', 'lib', 'sp', 'share'];
+
 /**
- * Show content in the menu panel, followed by a close button. Closes the settings panel.
+ * Show content in the menu panel, followed by a close button. Closes the other panels.
  *
  * @param {Array<Node|string|null|undefined|false>} content Nodes to show.
  * @returns {void}
  */
 export function showPanel(content) {
-  byId('sp').classList.remove('on');
+  closePanels();
   const panel = byId('mp');
   const nodes = /** @type {Array<Node|string>} */ (content.filter((node) => node));
   panel.replaceChildren(...nodes, el('p', {}, [button('סגור', closePanels)]));
@@ -48,28 +51,58 @@ export function showPanel(content) {
 }
 
 /**
- * Close the menu panel, the settings panel and the Share panel.
+ * Close all panels and screens.
  *
  * @returns {void}
  */
 export function closePanels() {
-  byId('mp').classList.remove('on');
-  byId('sp').classList.remove('on');
-  byId('share').classList.remove('on');
+  for (const id of PANEL_IDS) byId(id).classList.remove('on');
 }
 
 /**
- * Open the settings panel with a fresh works list. A viewer sees only quality and sign-out (the
- * rest is hidden by the `viewer` class on the body, and the works list is not even built).
+ * Open one panel, closing the others.
+ *
+ * @param {'add'|'lib'|'sp'} id Panel element id.
+ * @returns {void}
+ */
+function openScreen(id) {
+  closePanels();
+  byId(id).classList.add('on');
+}
+
+/**
+ * Open the works screen with a fresh list. Viewers have no button for it.
+ *
+ * @returns {void}
+ */
+export function openLibrary() {
+  renderWorksList();
+  openScreen('lib');
+}
+
+/**
+ * Open the settings screen. A viewer sees only quality and sign-out (the rest is hidden by the
+ * `viewer` class on the body).
  *
  * @returns {void}
  */
 export function openSettings() {
-  if (!session.readOnly) renderWorksList();
   renderCloudSection();
-  /** @type {HTMLSelectElement} */ (byId('qs')).value = String(state.q);
-  byId('mp').classList.remove('on');
-  byId('sp').classList.add('on');
+  markQuality();
+  openScreen('sp');
+}
+
+/**
+ * Highlight the quality button in use.
+ *
+ * @returns {void}
+ */
+function markQuality() {
+  for (const choice of byId('qs').querySelectorAll('button')) {
+    const active = choice.dataset.q === String(state.q);
+    choice.classList.toggle('on', active);
+    choice.setAttribute('aria-pressed', String(active));
+  }
 }
 
 /**
@@ -82,6 +115,7 @@ export function setQuality(value) {
   state.q = /** @type {0|1|2} */ (+value);
   applyQuality();
   rebuildArtworks();
+  markQuality();
   // Per device: in cloud mode it stays in this browser and never triggers a gallery save.
   if (session.cloud) saveCloudQuality(state.q);
   else save();
@@ -110,7 +144,7 @@ export function thumbnailImage(work, onClick) {
 export function renderWorksList() {
   const list = byId('wl');
   if (!state.w.length) {
-    list.replaceChildren(el('p', { className: 'm', text: 'עדיין אין יצירות. העלה תמונות או מודל.' }));
+    list.replaceChildren(el('p', { className: 'm', text: 'עדיין אין יצירות. לוחצים על "הוספה".' }));
     return;
   }
   list.replaceChildren(
@@ -227,21 +261,38 @@ async function uploadFiles(input, kind) {
 }
 
 /**
- * Wire the static controls of the settings panel in index.html.
+ * Upload what was picked and show the works screen, where progress and the new works appear.
+ *
+ * @param {HTMLInputElement} input File input.
+ * @param {'i'|'g'} kind Image or GLB model.
+ * @returns {void}
+ */
+function pickedFiles(input, kind) {
+  if (!input.files || !input.files.length) return;
+  openScreen('lib');
+  renderWorksList();
+  uploadFiles(input, kind);
+}
+
+/**
+ * Wire the static controls of the add, works and settings screens in index.html.
  *
  * @returns {void}
  */
 export function initSettingsPanel() {
   const imageInput = /** @type {HTMLInputElement} */ (byId('up-images'));
   const modelInput = /** @type {HTMLInputElement} */ (byId('up-model'));
-  imageInput.addEventListener('change', () => uploadFiles(imageInput, 'i'));
-  modelInput.addEventListener('change', () => uploadFiles(modelInput, 'g'));
+  imageInput.addEventListener('change', () => pickedFiles(imageInput, 'i'));
+  modelInput.addEventListener('change', () => pickedFiles(modelInput, 'g'));
   const editToggle = /** @type {HTMLInputElement} */ (byId('ed'));
   editToggle.addEventListener('change', () => {
     session.editEnabled = editToggle.checked;
     if (!session.editEnabled) cancelArtworkMove();
   });
-  const qualitySelect = /** @type {HTMLSelectElement} */ (byId('qs'));
-  qualitySelect.addEventListener('change', () => setQuality(qualitySelect.value));
-  byId('sp-close').addEventListener('click', closePanels);
+  for (const choice of byId('qs').querySelectorAll('button')) {
+    choice.addEventListener('click', () => setQuality(String(choice.dataset.q)));
+  }
+  byId('lib-open').addEventListener('click', openLibrary);
+  byId('add-open').addEventListener('click', () => openScreen('add'));
+  for (const id of ['add-close', 'lib-close', 'sp-close']) byId(id).addEventListener('click', closePanels);
 }

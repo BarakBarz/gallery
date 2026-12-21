@@ -471,8 +471,8 @@ async function uploadWork(source, kind, name, year, id = makeId()) {
  */
 function showProgress(text) {
   busyText = text;
-  const line = document.getElementById('cloud-progress');
-  if (line) line.textContent = text;
+  // Shown both on the works screen (uploads) and in settings (migration).
+  for (const line of document.querySelectorAll('.cloud-progress')) line.textContent = text;
 }
 
 /**
@@ -646,6 +646,8 @@ export function renderCloudSection() {
   migrateButton.addEventListener('click', () => migrateLocalToCloud());
   section.replaceChildren(
     el('button', { id: 'share-open', text: '🔗 שיתוף וצופים', on: { click: () => openShare() } }),
+    el('h3', { text: 'אחסון בענן' }),
+    el('progress', { attrs: { max: STORAGE_LIMIT_BYTES, value: estimate.total, 'aria-label': 'אחסון בשימוש' } }),
     el('p', { className: 'm' }, [
       `בענן: ${state.w.length} יצירות, ${formatMegabytes(estimate.total)} מתוך ${STORAGE_LIMIT_BYTES / 1073741824} ג״ב בחינם.`,
     ]),
@@ -662,7 +664,7 @@ export function renderCloudSection() {
       el('p', { className: 'm quota-warning', text }),
     ),
     migrateButton,
-    el('p', { id: 'cloud-progress', className: 'm', text: busyText }),
+    el('p', { id: 'cloud-progress', className: 'm cloud-progress', text: busyText }),
   );
   loadState().then((local) => {
     migrateButton.hidden = !(local && ((local.w && local.w.length) || (local.a && local.a.length)));
