@@ -40,7 +40,9 @@ The short field names (`w`, `a`, `p`, `L`, `k`, `n`...) are what existing users 
 |---|---|---|
 | `id` | string | Referenced by `Artwork.w` and `Pedestal.m` |
 | `n` | string | Name, shown on the wall label and in tooltips (file extension stripped on upload) |
-| `y` | string | Year or age, free text |
+| `y` | string | Year or age, free text. Shown on the plaque |
+| `dt` | string, optional | Day the work was made, `YYYY-MM-DD` (menus stage 3). Missing or `''` = not set. Picking a date fills an empty `y` with its year |
+| `ds` | string, optional | Description, at most 1000 characters, shown when the work is opened (menus stage 3). Missing or `''` = none |
 | `t` | `'i' \| 'g'` | Image or GLB model. The cloud table calls this `kind` (`image` or `model`) |
 | `r` | number | Width divided by height, images only |
 | `d` | string or ArrayBuffer | Local-only mode only: data URL (image, JPEG up to 1400 px) or the GLB bytes |
@@ -89,7 +91,7 @@ An invite token from a `#invite=` link is kept in `sessionStorage` under `galler
 
 ## Database (Supabase)
 
-Tables, functions and policies are in `supabase/migrations/0001_init.sql`, with a `comment on` for each one. `0002_api_grants.sql` gives signed-in users (`authenticated`) table rights on `gallery`, `works`, `viewers` and `invites`, so their requests reach the RLS policies; `admins` gets none. Roles come from `public.admins` (by `auth.users` id) and `public.viewers` (by lower-case verified email); `my_role()` returns `admin`, `viewer` or `none`. `0003_storage_sync.sql` adds what Phase 3 needs (below). `0004_invites.sql` adds what Phase 4 needs (below). `0005_keepalive.sql` adds `keepalive()`, which answers `true` and reads no table; it is the only function signed-out callers may execute, used by the keep-alive workflow (docs/DECISIONS.md ADR-025). It changes no stored shape.
+Tables, functions and policies are in `supabase/migrations/0001_init.sql`, with a `comment on` for each one. `0002_api_grants.sql` gives signed-in users (`authenticated`) table rights on `gallery`, `works`, `viewers` and `invites`, so their requests reach the RLS policies; `admins` gets none. Roles come from `public.admins` (by `auth.users` id) and `public.viewers` (by lower-case verified email); `my_role()` returns `admin`, `viewer` or `none`. `0003_storage_sync.sql` adds what Phase 3 needs (below). `0004_invites.sql` adds what Phase 4 needs (below). `0005_keepalive.sql` adds `keepalive()`, which answers `true` and reads no table; it is the only function signed-out callers may execute, used by the keep-alive workflow (docs/DECISIONS.md ADR-025). It changes no stored shape. `0006_work_details.sql` adds `works.made_on` and `works.description` (below); the app reads and writes without them if the migration has not run (ADR-033).
 
 **`gallery`** (one row, `id = 1`)
 | Column | Holds |
@@ -98,7 +100,7 @@ Tables, functions and policies are in `supabase/migrations/0001_init.sql`, with 
 | `v` | Shape version, `1` (see Versioning) |
 | `updated_at` | Set by the trigger `gallery_touch_updated_at` on every insert and update, never by the client. A save updates only `where updated_at =` the value the device built on; no row updated means another device saved first (a conflict). |
 
-**`works`** (one row per work): `id` (= `Work.id`), `name` (`n`), `year` (`y`), `kind` (`image` / `model` for `t` = `i` / `g`), `path`, `thumb_path` (`thumb`), `ratio` (`r`), `bytes`, `thumb_bytes` (`thumbBytes`), `created_at` (the list is read oldest first). Mapping in `workFromRow` / `workToRow` (`cloud-rules.js`).
+**`works`** (one row per work): `id` (= `Work.id`), `name` (`n`), `year` (`y`), `kind` (`image` / `model` for `t` = `i` / `g`), `path`, `thumb_path` (`thumb`), `ratio` (`r`), `bytes`, `thumb_bytes` (`thumbBytes`), `made_on` (`dt`, a `date`, null when not set) and `description` (`ds`, at most 1000 characters), both from `0006_work_details.sql`, `created_at` (the list is read oldest first). Mapping in `workFromRow` / `workToRow` (`cloud-rules.js`).
 
 **Bucket `gallery`** (private): `works/<work id>/<content hash>.<ext>`. The hash is the first 128 bits of SHA-256 of the stored bytes, hex. Images: `.webp` (or `.jpg` where the browser cannot encode WebP), at most 1600 px and about 300 KB, plus a second file, the 400 px thumbnail. Models: `.glb`, stored as uploaded, type `model/gltf-binary`. A path never changes content, which is what lets every cache key on it. Uploaded with a one-year `Cache-Control`.
 

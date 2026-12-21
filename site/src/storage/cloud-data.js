@@ -21,6 +21,51 @@ const BUCKET = 'gallery';
 /** Most paths per createSignedUrls request; keeps each request small. */
 const SIGN_BATCH = 100;
 
+/** Columns of `works` the app reads, before migration 0006. */
+const WORK_COLUMNS = 'id, name, year, kind, path, thumb_path, ratio, bytes, thumb_bytes';
+/** Columns added by migration 0006 (date and description). */
+const DETAIL_COLUMNS = ['made_on', 'description'];
+/**
+ * False when the database has not run migration 0006 yet. The app then reads and writes without
+ * the date and the description instead of failing, so publishing the site before the owner runs
+ * the migration breaks nothing.
+ */
+let hasDetailColumns = true;
+
+/**
+ * Whether dates and descriptions are saved in the cloud (migration 0006 ran).
+ *
+ * @returns {boolean} False after the database said the columns do not exist.
+ */
+export function workDetailsInCloud() {
+  return hasDetailColumns;
+}
+
+/**
+ * Whether an error means "a column of migration 0006 is missing" (Postgres 42703, or PostgREST
+ * PGRST204 "column not in the schema cache").
+ *
+ * @param {any} error Error from the Supabase client.
+ * @returns {boolean} True for a missing date or description column.
+ */
+function isMissingDetailColumn(error) {
+  if (!error) return false;
+  const text = `${error.code || ''} ${error.message || ''}`;
+  return /42703|PGRST204/.test(text) && DETAIL_COLUMNS.some((name) => text.includes(name));
+}
+
+/**
+ * A row without the columns of migration 0006, for a database that does not have them.
+ *
+ * @param {Record<string, any>} row Row or changed fields.
+ * @returns {Record<string, any>} The same fields without `made_on` and `description`.
+ */
+function withoutDetails(row) {
+  const copy = { ...row };
+  for (const name of DETAIL_COLUMNS) delete copy[name];
+  return copy;
+}
+
 /**
  * An error that means "the cloud changed since this device last loaded it".
  *
@@ -55,12 +100,22 @@ export async function loadGalleryRow() {
  * @throws {Error} On a network or permission error.
  */
 export async function loadWorkRows() {
-  const { data, error, status } = await getClient()
-    .from('works')
-    .select('id, name, year, kind, path, thumb_path, ratio, bytes, thumb_bytes')
-    .order('created_at', { ascending: true });
+  /**
+   * One read of the works list.
+   *
+   * @param {string} columns Columns to select.
+   * @returns {any} The request (a promise of the result).
+   */
+  const query = (columns) => getClient().from('works').select(columns).order('created_at', { ascending: true });
+  let { data, error, status } = await query(
+    hasDetailColumns ? `${WORK_COLUMNS}, ${DETAIL_COLUMNS.join(', ')}` : WORK_COLUMNS,
+  );
+  if (isMissingDetailColumn(error)) {
+    hasDetailColumns = false;
+    ({ data, error, status } = await query(WORK_COLUMNS));
+  }
   if (error) throw requestError(error, status);
-  return /** @type {WorkRow[]} */ (data || []);
+  return /** @type {WorkRow[]} */ (/** @type {unknown} */ (data || []));
 }
 
 /**
@@ -119,20 +174,42 @@ export async function loadGalleryVersion() {
  * @throws {Error} On a network or permission error.
  */
 export async function upsertWorkRow(row) {
-  const { error, status } = await getClient().from('works').upsert(row, { onConflict: 'id' });
+  /**
+   * One write of the row.
+   *
+   * @param {Record<string, any>} fields Columns to write.
+   * @returns {any} The request (a promise of the result).
+   */
+  const write = (fields) => getClient().from('works').upsert(fields, { onConflict: 'id' });
+  let { error, status } = await write(hasDetailColumns ? row : withoutDetails(row));
+  if (isMissingDetailColumn(error)) {
+    hasDetailColumns = false;
+    ({ error, status } = await write(withoutDetails(row)));
+  }
   if (error) throw requestError(error, status);
 }
 
 /**
- * Change a work's name and year.
+ * Change a work's name, year, date or description.
  *
  * @param {string} id Work id.
- * @param {{name?: string, year?: string}} fields New values.
+ * @param {{name?: string, year?: string, made_on?: string|null, description?: string}} fields New values.
  * @returns {Promise<void>} Resolves when stored.
  * @throws {Error} On a network or permission error.
  */
 export async function updateWorkRow(id, fields) {
-  const { error, status } = await getClient().from('works').update(fields).eq('id', id);
+  /**
+   * One write of the row.
+   *
+   * @param {Record<string, any>} fields Columns to write.
+   * @returns {any} The request (a promise of the result).
+   */
+  const write = (fields) => getClient().from('works').update(fields).eq('id', id);
+  let { error, status } = await write(hasDetailColumns ? fields : withoutDetails(fields));
+  if (isMissingDetailColumn(error)) {
+    hasDetailColumns = false;
+    ({ error, status } = await write(withoutDetails(fields)));
+  }
   if (error) throw requestError(error, status);
 }
 

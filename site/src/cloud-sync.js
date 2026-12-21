@@ -578,14 +578,19 @@ function showDownloadProblem(err) {
 }
 
 /**
- * Change a work's name or year in the cloud. The new text is already in state.
+ * Change a work's name, year, date or description in the cloud. The new text is already in state.
  *
  * @param {Work} work The changed work.
  * @returns {void}
  */
 export function saveCloudWork(work) {
   writeOfflineCopySoon();
-  updateWorkRow(work.id, { name: work.n, year: work.y }).catch((err) => {
+  updateWorkRow(work.id, {
+    name: work.n,
+    year: work.y,
+    made_on: work.dt || null,
+    description: work.ds || '',
+  }).catch((err) => {
     console.warn('Rename not saved', err);
     alert(actionErrorText('השינוי בשם לא נשמר בענן.', err));
   });

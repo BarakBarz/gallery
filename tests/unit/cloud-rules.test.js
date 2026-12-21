@@ -78,7 +78,13 @@ test('work rows map both ways, numbers parsed from text', () => {
     thumbBytes: 20000,
     r: 1.5,
   });
-  assert.deepEqual(workToRow(work), { ...row, ratio: 1.5, bytes: 300000 });
+  assert.deepEqual(workToRow(work), { ...row, ratio: 1.5, bytes: 300000, made_on: null, description: '' });
+  // Date and description (migration 0006) go both ways; a row without them adds no keys.
+  const detailed = workFromRow({ ...row, made_on: '2024-03-05', description: 'בים' });
+  assert.equal(detailed.dt, '2024-03-05');
+  assert.equal(detailed.ds, 'בים');
+  assert.equal(workToRow(detailed).made_on, '2024-03-05');
+  assert.equal(workToRow(detailed).description, 'בים');
   const model = workFromRow({ id: 'g1', name: '', year: '', kind: 'model', path: 'works/g1/cc.glb', bytes: 5 * MB });
   assert.equal(model.t, 'g');
   assert.equal(model.r, undefined);

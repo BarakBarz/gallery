@@ -59,7 +59,9 @@ import { DEFAULT_TEMPLATE_KEY, DEFAULT_WALL_COLOR, FLOOR_TYPES, TEMPLATES, roomI
  * @typedef {object} Work
  * @property {string} id Unique; referenced by Artwork.w and Pedestal.m.
  * @property {string} n Name.
- * @property {string} y Year or age, free text.
+ * @property {string} y Year or age, free text. Shown on the plaque.
+ * @property {string} [dt] Day the work was made, 'YYYY-MM-DD', or empty (menus stage 3).
+ * @property {string} [ds] Description, at most 1000 characters, or empty (menus stage 3).
  * @property {'i'|'g'} t Image or GLB model.
  * @property {number} [r] Width divided by height (images only).
  * @property {any} [d] Local mode only: data URL (image) or ArrayBuffer (GLB).
