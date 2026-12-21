@@ -129,6 +129,7 @@ Only with a backend configured. SPEC.md section 3 is the flow; this is where eac
 | Module | Kind | Owns |
 |---|---|---|
 | `util.js` | pure | `makeId`, `deepCopy`, `clamp` |
+| `library.js` | pure | search and filters of the works screen, where a work is shown |
 | `auth-rules.js` | pure | `readBackendConfig`, email and code checks, `parseRole`, `authErrorMessage`, `urlWithoutAuthParams` |
 | `invite-rules.js` | pure | invite token and hash, `inviteLink`, `readInviteFragment`, `clampMaxUses`, `cleanLabel`, `inviteState`, `parseRedeemReason`, `redeemMessage` |
 | `error-rules.js` | pure | `classifyCloudError`, `cloudErrorMessage`, `saveErrorText`, `viewerErrorText`, `checkStorageRoom`, `quotaWarnings` |
@@ -157,7 +158,7 @@ Only with a backend configured. SPEC.md section 3 is the flow; this is where eac
 | `artworks.js` | Three.js | frames, labels, pedestals, GLB models, loading by distance (`updateStreaming`) |
 | `app.js` | glue | `save`, `snapshot`, `recordHistory`, `commitPlanEdit`, `finishGalleryEdit`, `cancelArtworkMove`, `afterChange`, `undo`, `redo` |
 | `cloud-sync.js` | glue / UI | cloud start (admin, or read-only for a viewer), save queue and `#sync` mark, conflicts, upload / rename / delete in the cloud, the `#cloud` settings section, migration |
-| `panels.js` | UI | menu panel `#mp`, the main menu's screens (add `#add`, works `#lib`, settings `#sp`), upload, quality |
+| `panels.js` | UI | menu panel `#mp`, the main menu's screens (add `#add`, works `#lib` with its grid `#wl` and one-work editor `#we`, settings `#sp`), upload, quality |
 | `art-menu.js` | UI | the 3D context menu: hang, move and resize art, pedestals, model sliders |
 | `room-panel.js` | UI | room properties panel `#pp` and room-level edits |
 | `layout-io.js` | UI | templates menu, export and import |

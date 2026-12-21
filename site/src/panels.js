@@ -5,7 +5,7 @@
  *
  * Owns: opening and closing these, the works list, uploads, the quality setting.
  * Must not: contain editing rules for rooms or art (see art-menu.js, room-panel.js).
- * Depends on: dom.js, state.js, app.js, artworks.js, world.js, media.js, cloud-sync.js.
+ * Depends on: dom.js, state.js, app.js, artworks.js, world.js, media.js, cloud-sync.js, library.js.
  *
  * In cloud mode (session.cloud) uploads, renames and deletes go to cloud-sync.js, and the quality
  * setting stays on this device; in local-only mode everything works as before.
@@ -21,12 +21,14 @@ import {
   uploadCloudFiles,
 } from './cloud-sync.js';
 import { button, byId, el } from './dom.js';
+import { WORK_FILTERS, filterWorks, placementCount } from './library.js';
 import { showThumbnail } from './media.js';
 import { session, state } from './state.js';
 import { makeId } from './util.js';
 import { applyQuality } from './world.js';
 
 /** @typedef {import('./state.js').Work} Work */
+/** @typedef {import('./library.js').WorkFilter} WorkFilter */
 
 /** Longest side of an uploaded image after resizing in local-only mode, pixels. Keeps saves small. */
 const MAX_IMAGE_SIDE_PX = 1400;
@@ -35,6 +37,19 @@ const JPEG_QUALITY = 0.85;
 
 /** Every panel that closePanels hides. */
 const PANEL_IDS = ['mp', 'add', 'lib', 'sp', 'share'];
+
+/** What the works screen shows; kept while the app runs so reopening it keeps the search. */
+const library = {
+  query: '',
+  /** @type {WorkFilter} */
+  filter: 'all',
+  /**
+   * Work being edited, or null for the grid.
+   *
+   * @type {string|null}
+   */
+  editingId: null,
+};
 
 /**
  * Show content in the menu panel, followed by a close button. Closes the other panels.
@@ -76,6 +91,7 @@ function openScreen(id) {
  * @returns {void}
  */
 export function openLibrary() {
+  library.editingId = null;
   renderWorksList();
   openScreen('lib');
 }
@@ -137,33 +153,114 @@ export function thumbnailImage(work, onClick) {
 }
 
 /**
- * Fill the works list in the settings panel: thumbnail, editable name and year, delete button.
+ * Fill the works screen: the grid of cards that match the search and the filter, or the editor of
+ * one work. Called again after every upload, rename and delete.
  *
  * @returns {void}
+ * Side effects: replaces the children of #wl and #we, toggles `editing` on #lib.
  */
 export function renderWorksList() {
+  const editing = library.editingId && state.w.find((work) => work.id === library.editingId);
+  if (!editing) library.editingId = null;
+  byId('lib').classList.toggle('editing', !!editing);
+  if (editing) renderWorkEditor(editing);
+  else byId('we').replaceChildren();
+  for (const chip of byId('lib-f').querySelectorAll('button')) {
+    const active = chip.dataset.f === library.filter;
+    chip.classList.toggle('on', active);
+    chip.setAttribute('aria-pressed', String(active));
+  }
   const list = byId('wl');
   if (!state.w.length) {
+    byId('lib-count').textContent = '';
     list.replaceChildren(el('p', { className: 'm', text: 'עדיין אין יצירות. לוחצים על "הוספה".' }));
     return;
   }
-  list.replaceChildren(
-    ...state.w.map((work) =>
-      el('div', { className: 'wr' }, [
-        work.t === 'i' ? thumbnailImage(work) : el('div', { className: 't', text: '📦' }),
-        el('div', { className: 'wf' }, [
-          el('input', {
-            props: { value: work.n, placeholder: 'שם היצירה' },
-            on: { change: (event) => renameWork(work.id, 'n', event.target.value) },
-          }),
-          el('input', {
-            props: { value: work.y || '', placeholder: 'שנה / גיל' },
-            on: { change: (event) => renameWork(work.id, 'y', event.target.value) },
-          }),
-        ]),
-        el('b', { text: '✕', on: { click: () => deleteWork(work.id) } }),
-      ]),
-    ),
+  const shown = filterWorks(state.w, state.a, state.p, library.query, library.filter);
+  byId('lib-count').textContent =
+    shown.length === state.w.length ? `${state.w.length} יצירות` : `${shown.length} מתוך ${state.w.length} יצירות`;
+  if (!shown.length) {
+    list.replaceChildren(el('p', { className: 'm', text: 'לא נמצאו יצירות. אפשר לנסות מילה אחרת או "הכול".' }));
+    return;
+  }
+  list.replaceChildren(...shown.map(workCard));
+}
+
+/**
+ * One card of the grid: picture, a badge saying whether it is in the gallery, name and year.
+ * Tapping it opens the editor.
+ *
+ * @param {Work} work Work.
+ * @returns {HTMLElement} The card (a button, so it works with the keyboard).
+ */
+function workCard(work) {
+  const places = placementCount(work.id, state.a, state.p);
+  // Name and year are the owner's typing: always set as text, never as HTML.
+  return el('button', { className: 'wc', attrs: { 'data-id': work.id }, on: { click: () => editWork(work.id) } }, [
+    el('div', { className: 'wc-pic' }, [
+      work.t === 'i' ? thumbnailImage(work) : '🗿',
+      el('span', {
+        className: places ? 'wc-badge' : 'wc-badge free',
+        text: places ? `בגלריה${places > 1 ? ` ×${places}` : ''}` : 'לא בגלריה',
+      }),
+    ]),
+    el('span', { className: 'wc-name', text: work.n || 'ללא שם' }),
+    el('span', { className: 'wc-year', text: work.y || '' }),
+  ]);
+}
+
+/**
+ * Open the editor of one work inside the works screen.
+ *
+ * @param {string|null} workId Work id, or null to go back to the grid.
+ * @returns {void}
+ */
+function editWork(workId) {
+  library.editingId = workId;
+  renderWorksList();
+  byId('lib').scrollTop = 0;
+}
+
+/**
+ * The editor of one work: a large picture, name, year or age, where it is shown, and delete.
+ *
+ * @param {Work} work Work being edited.
+ * @returns {void}
+ * Side effects: replaces the children of #we.
+ */
+function renderWorkEditor(work) {
+  const places = placementCount(work.id, state.a, state.p);
+  const where = places
+    ? `מוצגת בגלריה ${places === 1 ? 'במקום אחד' : `ב-${places} מקומות`}.`
+    : work.t === 'i'
+      ? 'עוד לא בגלריה. כדי לתלות: "מצב עריכה", ואז לוחצים על קיר.'
+      : 'עוד לא בגלריה. כדי להציג: "מצב עריכה", לוחצים על הרצפה ובוחרים מעמד.';
+  byId('we').replaceChildren(
+    el('p', {}, [button('→ חזרה ליצירות', () => editWork(null))]),
+    el('div', { className: 'we-pic' }, [work.t === 'i' ? thumbnailImage(work) : '🗿']),
+    el('label', {}, [
+      'שם היצירה',
+      el('input', {
+        attrs: { id: 'we-name' },
+        props: { value: work.n, placeholder: 'למשל: שמש בגינה' },
+        on: { change: (event) => renameWork(work.id, 'n', event.target.value) },
+      }),
+    ]),
+    el('label', {}, [
+      'שנה או גיל',
+      el('input', {
+        attrs: { id: 'we-year' },
+        props: { value: work.y || '', placeholder: 'למשל: 2024 או גיל 6' },
+        on: { change: (event) => renameWork(work.id, 'y', event.target.value) },
+      }),
+    ]),
+    el('p', { className: 'm', text: where }),
+    el('button', {
+      className: 'we-delete',
+      attrs: { id: 'we-delete' },
+      text: '🗑 מחיקת היצירה',
+      on: { click: () => deleteWork(work.id) },
+    }),
   );
 }
 
@@ -182,6 +279,9 @@ function renameWork(workId, field, value) {
   if (session.cloud) saveCloudWork(work);
   else save();
   rebuildArtworks();
+  // Keep the grid's card in step without rebuilding the editor under the owner's fingers.
+  const card = byId('wl').querySelector(`[data-id="${CSS.escape(workId)}"]`);
+  if (card) card.replaceWith(workCard(work));
 }
 
 /**
@@ -195,7 +295,9 @@ function deleteWork(workId) {
   const deleted = state.w.find((work) => work.id === workId);
   if (!deleted) return;
   // Cloud files are gone for every viewer and cannot be restored, so ask first.
-  if (session.cloud && !confirm(`למחוק את "${deleted.n}" מהגלריה? אי אפשר לבטל.`)) return;
+  const places = placementCount(workId, state.a, state.p);
+  const shownNote = places ? ' היא תוסר גם מהקירות ומהמעמדות.' : '';
+  if (!confirm(`למחוק את "${deleted.n || 'ללא שם'}"?${shownNote} אי אפשר לבטל.`)) return;
   state.w = state.w.filter((work) => work.id !== workId);
   state.a = state.a.filter((art) => art.w !== workId);
   state.p.forEach((pedestal) => {
@@ -204,6 +306,7 @@ function deleteWork(workId) {
   rebuildArtworks();
   if (session.cloud) deleteCloudWork(deleted);
   else save();
+  library.editingId = null;
   renderWorksList();
   session.planDirty = true;
 }
@@ -293,6 +396,18 @@ export function initSettingsPanel() {
     choice.addEventListener('click', () => setQuality(String(choice.dataset.q)));
   }
   byId('lib-open').addEventListener('click', openLibrary);
+  const search = /** @type {HTMLInputElement} */ (byId('lib-q'));
+  search.addEventListener('input', () => {
+    library.query = search.value;
+    renderWorksList();
+  });
+  for (const chip of byId('lib-f').querySelectorAll('button')) {
+    chip.addEventListener('click', () => {
+      const filter = /** @type {WorkFilter} */ (chip.dataset.f);
+      if (WORK_FILTERS.includes(filter)) library.filter = filter;
+      renderWorksList();
+    });
+  }
   byId('add-open').addEventListener('click', () => openScreen('add'));
   for (const id of ['add-close', 'lib-close', 'sp-close']) byId(id).addEventListener('click', closePanels);
 }

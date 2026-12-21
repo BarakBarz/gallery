@@ -333,14 +333,17 @@ async def main():
         await wait_for(page_b, "()=>document.getElementById('cloud-progress').textContent.includes('לא הועלו')", 10000)
         check("a file that is not a GLB is refused", await page_b.evaluate("()=>S.w.length") == 6)
 
-        name_input = page_b.locator("#wl input").first
+        await page_b.locator("#wl .wc").first.click()
+        name_input = page_b.locator("#we-name")
         await name_input.fill("שמש גדולה")
         await name_input.dispatch_event("change")
         await until(lambda: server.works["img1"]["name"] == "שמש גדולה", 10)
         check("rename saved to the works table", server.works["img1"]["name"] == "שמש גדולה", server.works["img1"]["name"])
 
         doomed = server.works[new_ids[0]] if new_ids else {}
-        await page_b.locator("#wl .wr").nth(4).locator("b").click()
+        await page_b.locator("#we button").first.click()  # back to the grid
+        await page_b.locator("#wl .wc").nth(4).click()
+        await page_b.click("#we-delete")
         # Delete saves the gallery first, then removes the row, then the files: wait for the last step.
         await until(lambda: doomed.get("thumb_path") not in server.objects, 15)
         check("delete asks first", any("למחוק" in d for d in dialogs_b))

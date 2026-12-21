@@ -193,6 +193,133 @@
         font-size: 18px;
         cursor: pointer;
       }
+      /* Works screen: search, filter chips and a grid of cards. */
+      #lib-q {
+        width: 100%;
+        min-height: 44px;
+        box-sizing: border-box;
+      }
+      .chips {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        margin: 8px 0 4px;
+        padding-bottom: 2px;
+      }
+      .chips button {
+        flex: none;
+        min-height: 36px;
+        border-radius: 18px;
+        padding: 0 14px;
+      }
+      .chips button.on {
+        background: var(--ac);
+        color: var(--bg);
+        font-weight: 700;
+      }
+      #wl {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+        gap: 10px;
+      }
+      #wl > p {
+        grid-column: 1 / -1;
+      }
+      .wc {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 0;
+        border: none;
+        background: none;
+        text-align: start;
+        cursor: pointer;
+      }
+      .wc .wc-pic {
+        position: relative;
+        aspect-ratio: 1;
+        border-radius: 10px;
+        overflow: hidden;
+        background: #2b1f18;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 34px;
+      }
+      .wc img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .wc .wc-badge {
+        position: absolute;
+        inset: 6px 6px auto auto;
+        padding: 1px 6px;
+        border-radius: 8px;
+        font-size: 11px;
+        background: #000a;
+      }
+      .wc .wc-badge.free {
+        background: var(--ac);
+        color: var(--bg);
+      }
+      .wc .wc-name {
+        font-size: 13px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .wc .wc-year {
+        font-size: 11px;
+        opacity: 0.7;
+        min-height: 14px;
+      }
+      /* Editing one work replaces the grid until "חזרה". */
+      #we {
+        display: none;
+      }
+      #lib.editing #we {
+        display: block;
+      }
+      #lib.editing #wl,
+      #lib.editing #lib-tools {
+        display: none;
+      }
+      #we .we-pic {
+        height: 34vh;
+        border-radius: 12px;
+        background: #2b1f18;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 64px;
+        overflow: hidden;
+      }
+      #we .we-pic img {
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+      }
+      #we label {
+        display: block;
+        margin-top: 12px;
+        font-size: 13px;
+        opacity: 0.85;
+      }
+      #we input {
+        width: 100%;
+        min-height: 44px;
+        box-sizing: border-box;
+        margin-top: 4px;
+      }
+      #we .we-delete {
+        display: block;
+        width: 100%;
+        margin-top: 20px;
+        min-height: 44px;
+        color: #ff8a80;
+        border-color: #ff8a8066;
+      }
       .sw {
         display: inline-block;
         width: 26px;
@@ -779,7 +906,19 @@
         <button id="lib-close">✕ סגור</button>
       </div>
       <p id="lib-progress" class="m cloud-progress" role="status"></p>
+      <div id="lib-tools">
+        <input id="lib-q" type="search" placeholder="🔍 חיפוש לפי שם או שנה" aria-label="חיפוש יצירות" />
+        <div id="lib-f" class="chips" role="group" aria-label="סינון">
+          <button data-f="all">הכול</button>
+          <button data-f="i">ציורים</button>
+          <button data-f="g">פסלים</button>
+          <button data-f="shown">בגלריה</button>
+          <button data-f="free">לא בגלריה</button>
+        </div>
+        <p id="lib-count" class="m"></p>
+      </div>
       <div id="wl"></div>
+      <div id="we"></div>
     </div>
     <div id="sp" class="panel screen">
       <div class="panel-head">
