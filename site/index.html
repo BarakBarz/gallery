@@ -209,7 +209,7 @@
       #stick {
         position: fixed;
         left: 20px;
-        bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 92px);
         width: 120px;
         height: 120px;
         border-radius: 50%;
@@ -221,7 +221,7 @@
       #run {
         position: fixed;
         left: 150px;
-        bottom: calc(env(safe-area-inset-bottom, 0px) + 64px);
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 128px);
         width: 48px;
         height: 48px;
         border-radius: 50%;
@@ -267,10 +267,15 @@
         left: 35px;
         top: 35px;
       }
+      #h {
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 74px);
+      }
+      #ph {
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
+      }
       #h,
       #ph {
         position: fixed;
-        bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
         inset-inline: 0;
         text-align: center;
         font-size: 12px;
@@ -320,6 +325,7 @@
         z-index: 4;
       }
       body.pm #bar,
+      body.pm #nav,
       body.pm #stick,
       body.pm #run,
       body.pm #vg,
@@ -414,7 +420,7 @@
       #sync {
         position: fixed;
         right: 8px;
-        bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 92px);
         z-index: 6;
         font-size: 12px;
         padding: 4px 10px;
@@ -451,6 +457,8 @@
       body.viewer #u1,
       body.viewer #r1,
       body.viewer #menu-open,
+      body.viewer #lib-open,
+      body.viewer #add-open,
       body.viewer #u2,
       body.viewer #r2,
       body.viewer #sn,
@@ -579,16 +587,164 @@
         top: calc(env(safe-area-inset-top, 0px) + 8px);
         left: 8px;
       }
+      /* Main menu (index.html #nav). Phone: a bar at the bottom, settings alone at the top left. */
+      #nav {
+        position: fixed;
+        inset-inline: 8px;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+        display: flex;
+        gap: 8px;
+        padding: 6px;
+        border-radius: 18px;
+        background: #1c1410f2;
+        z-index: 5;
+      }
+      #nav button {
+        flex: 1;
+        min-height: 48px;
+        border: none;
+        background: none;
+      }
+      #nav #add-open {
+        background: var(--ac);
+        color: var(--bg);
+        font-weight: 700;
+      }
+      #nav #settings-open {
+        position: fixed;
+        top: calc(env(safe-area-inset-top, 0px) + 8px);
+        left: 8px;
+        min-width: 48px;
+        background: rgba(28, 20, 16, 0.88);
+        border: 1px solid #fff4;
+      }
+      .nav-label {
+        display: none;
+      }
+      #bar {
+        padding-inline-end: 64px;
+      }
+      .panel-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .panel h2 {
+        margin: 0;
+        font-size: 20px;
+      }
+      .panel h3 {
+        margin: 14px 0 6px;
+        font-size: 14px;
+        opacity: 0.8;
+      }
+      /* The works and settings screens take the whole phone screen. */
+      .panel.screen {
+        inset: 0;
+        max-height: none;
+        border-radius: 0;
+        padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+      }
+      .panel .big {
+        display: block;
+        margin: 8px 0;
+        padding: 16px;
+        text-align: center;
+      }
+      .seg {
+        display: flex;
+        gap: 4px;
+        padding: 4px;
+        border-radius: 14px;
+        background: #2b1f18;
+      }
+      .seg button {
+        flex: 1;
+        min-height: 44px;
+        border: none;
+        background: none;
+      }
+      .seg button.on {
+        background: var(--ac);
+        color: var(--bg);
+        font-weight: 700;
+      }
+      .panel .toggle {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        min-height: 48px;
+        margin: 12px 0;
+        padding: 0 12px;
+        border-radius: 12px;
+        background: #2b1f18;
+      }
+      .panel progress {
+        width: 100%;
+        accent-color: var(--ac);
+      }
+      .cloud-progress:empty {
+        display: none;
+      }
+      /* Wide screens: the menu is a rail at the right, and its screens open beside it. */
+      @media (min-width: 900px) and (min-height: 500px) {
+        #nav {
+          inset: 0 0 0 auto;
+          width: 180px;
+          flex-direction: column;
+          border-radius: 0;
+          padding: 16px 12px;
+          background: #150f0bf2;
+        }
+        #nav button,
+        #nav #settings-open {
+          flex: none;
+          position: static;
+          text-align: start;
+          border: none;
+        }
+        #nav #settings-open {
+          background: none;
+        }
+        #nav #add-open {
+          order: 1;
+          margin-top: auto;
+          text-align: center;
+        }
+        .nav-label {
+          display: inline;
+        }
+        #bar {
+          right: 180px;
+          padding-inline-end: 8px;
+        }
+        #add,
+        #lib,
+        #sp {
+          inset: 0 180px 0 auto;
+          width: 380px;
+          max-height: none;
+          border-radius: 0;
+        }
+      }
     </style>
   </head>
   <body>
     <canvas id="c3"></canvas>
     <div id="vg"></div>
     <div class="bar" id="bar">
-      <button id="settings-open">⚙️</button><button id="vb">👁 POV</button
-      ><button id="avatar-pick" hidden>🧍 דמות</button><button id="menu-open">🖼</button
-      ><button id="plan-open">🗺 מבנה</button><button id="u1">↶</button><button id="r1">↷</button>
+      <button id="vb">👁 POV</button><button id="avatar-pick" hidden>🧍 דמות</button
+      ><button id="menu-open" aria-label="תפריט תלייה">🖼</button><button id="u1">↶</button><button id="r1">↷</button>
     </div>
+    <!-- Main menu: a bar at the bottom on phones, a rail at the side on wide screens. -->
+    <nav id="nav" aria-label="תפריט ראשי">
+      <button id="lib-open">▦ היצירות</button>
+      <button id="add-open">＋ הוספה</button>
+      <button id="plan-open">🗺 מבנה</button>
+      <button id="settings-open" aria-label="הגדרות">⚙️<span class="nav-label"> הגדרות</span></button>
+    </nav>
     <div id="stick"><div id="knob"></div></div>
     <button id="run" aria-pressed="false" title="ריצה">🏃</button>
     <div id="h"></div>
@@ -607,30 +763,37 @@
     </div>
     <div id="pp" class="panel"></div>
     <div id="mp" class="panel"></div>
-    <div id="sp" class="panel">
-      <b>⚙️ הגדרות</b>
-      <p class="edit-only">
-        <label class="b"
-          >🖼 העלאת תמונות (2D)<input id="up-images" type="file" accept="image/*" multiple hidden
-        /></label>
-        <label class="b">🗿 מודל תלת מימד (GLB)<input id="up-model" type="file" accept=".glb" hidden /></label>
-      </p>
-      <div class="row edit-only">
-        <label><input type="checkbox" id="ed" checked /> מצב עריכה (מסמרים ותלייה)</label>
+    <!-- Add works: the two kinds of upload. Picking a file moves on to the works screen. -->
+    <div id="add" class="panel">
+      <div class="panel-head">
+        <h2>הוספה</h2>
+        <button id="add-close">✕ סגור</button>
       </div>
-      <div class="row">
-        איכות גרפיקה
-        <select id="qs">
-          <option value="0">נמוכה (טלפון ישן)</option>
-          <option value="1">בינונית</option>
-          <option value="2">גבוהה (צללים)</option>
-        </select>
+      <label class="b big">🖼 תמונות (2D)<input id="up-images" type="file" accept="image/*" multiple hidden /></label>
+      <label class="b big">🗿 מודל תלת מימד (GLB)<input id="up-model" type="file" accept=".glb" hidden /></label>
+    </div>
+    <!-- The works library: names, years, delete. -->
+    <div id="lib" class="panel screen">
+      <div class="panel-head">
+        <h2>היצירות</h2>
+        <button id="lib-close">✕ סגור</button>
       </div>
-      <div id="wl" class="edit-only"></div>
-      <!-- Cloud mode only (cloud-sync.js): storage used, download budget, migration button. -->
+      <p id="lib-progress" class="m cloud-progress" role="status"></p>
+      <div id="wl"></div>
+    </div>
+    <div id="sp" class="panel screen">
+      <div class="panel-head">
+        <h2>הגדרות</h2>
+        <button id="sp-close">✕ סגור</button>
+      </div>
+      <!-- Cloud mode only (cloud-sync.js): sharing, storage used, download budget, migration. -->
       <div id="cloud"></div>
+      <h3>איכות גרפיקה</h3>
+      <div id="qs" class="seg" role="group" aria-label="איכות גרפיקה">
+        <button data-q="0">נמוכה</button><button data-q="1">בינונית</button><button data-q="2">גבוהה</button>
+      </div>
+      <label class="toggle edit-only">מצב עריכה (מסמרים ותלייה)<input type="checkbox" id="ed" checked /></label>
       <div id="account"></div>
-      <p><button id="sp-close">סגור</button></p>
     </div>
     <!-- Admin's Share screen: invite links and viewers (share.js). -->
     <div id="share" class="panel"></div>

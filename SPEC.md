@@ -133,6 +133,15 @@ Same rules as above: one phase per session, tests and docs in the same change, s
 - No stored shape changes, no database change, nothing new in viewer rules (movement is the same for everyone).
 - Acceptance: unit tests for `gait.js`; a browser test `tests/avatar.py` on a phone-sized touch screen: switch to third person, the model loads (a test hook exposes clip weights and playback rate), the joystick walks (walk weight leads, rate matches speed), running (run weight leads), letting go (idle within 0.5 s), walking into a wall (the speed and rate drop, no passing through, the camera stays out of the wall), first person (no request for the model file), a missing model file (the simple figure is shown, no error on screen), and choosing a figure (the strip opens, a pick swaps the figure without moving it, only that figure's file is downloaded, and the choice is still there after a reload). `tests/getaround.py` still passes, adjusted only for the speed ramp if needed. Screenshots of idle, walk and run, on a phone first. Docs: ARCHITECTURE sections 7 and 9 (new module and asset), DECISIONS ADR-030, GUIDE-he.md (the walking part: third person and choosing a figure), CHANGELOG. Tag `phase-9`.
 
+**10. New menus (requested by the owner, 2026-12-21).** A redesign of every menu, one stage per pull request, each checked by the owner before the next. Mobile first; all text in Hebrew; viewers stay read-only.
+1. Main menu (bottom bar on phones, side rail on wide screens), and the add, works and settings screens. See ADR-032.
+2. Works screen with search and filters, and editing one work.
+3. Date, age and description fields (needs a migration).
+4. Uploading several works with shared details; drag and drop on a computer.
+5. Menus for hanging, a hung work and a sculpture.
+6. Building editor and templates.
+7. Sharing, sign-in and viewer mode.
+
 ## 11. Known limits to tell the owner honestly
 - Free project pauses after a week without activity; restore is possible for a limited time.
 - 1 GB of files and 5 GB of monthly downloads. Images are cheap, scans are not.

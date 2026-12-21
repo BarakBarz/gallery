@@ -19,7 +19,7 @@ OUT = ROOT / "tests" / "out"
 OUT.mkdir(exist_ok=True)
 PHONE = {"width": 390, "height": 844}
 CENTER = (PHONE["width"] / 2, PHONE["height"] / 2)
-FLOOR = (PHONE["width"] / 2, PHONE["height"] - 60)
+FLOOR = (PHONE["width"] / 2, PHONE["height"] - 100)  # above the bottom menu bar
 fails = []
 
 

@@ -54,7 +54,7 @@ function cursor() {
  */
 function worksGrid(kind, onPick) {
   const works = state.w.filter((work) => work.t === kind);
-  if (!works.length) return el('p', { text: 'אין עדיין. אפשר להעלות דרך ⚙️ הגדרות.' });
+  if (!works.length) return el('p', { text: 'אין עדיין. אפשר להעלות דרך "הוספה".' });
   return el(
     'div',
     { className: 'grid' },
