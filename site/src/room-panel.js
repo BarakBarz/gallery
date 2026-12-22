@@ -1,9 +1,10 @@
 // @ts-check
 /**
  * @file The room properties panel (#pp) in the plan editor: name, size, height, scale, rotation,
- * wall color, floor, ceiling, pillar, duplicate, delete, and "walk here".
+ * wall color, floor, ceiling, pillar, duplicate, delete, and "walk here". Also the row of room
+ * chips under the top bar (#prooms), which selects a room by name (menus stage 6).
  *
- * Owns: rendering #pp for the selected room and the room-level edits it offers.
+ * Owns: rendering #pp and #prooms for the selected room and the room-level edits they offer.
  * Must not: handle pointer gestures on the plan (plan.js) or contain edit math (edit.js).
  * Depends on: state.js, edit.js, layout.js, app.js, plan.js, dom.js, util.js.
  */
@@ -12,7 +13,7 @@ import { commitPlanEdit, snapshot } from './app.js';
 import { button, byId, el } from './dom.js';
 import { applyRoomEdit, clampRoomSize, rotatedRect, scaledRect } from './edit.js';
 import { DEFAULT_PILLAR_SIZE_M, MAX_CEILING_M, MIN_CEILING_M, PILLAR_SIZES_M, WALL_COLORS } from './layout.js';
-import { closePlan, planHeight, planView, toScreenY } from './plan.js';
+import { closePlan, fitView, planHeight, planView, toScreenY } from './plan.js';
 import { session, state } from './state.js';
 import { clamp, deepCopy, makeId } from './util.js';
 
@@ -20,7 +21,10 @@ import { clamp, deepCopy, makeId } from './util.js';
 /** @typedef {import('./edit.js').Rect} Rect */
 
 /** Hebrew names of the floor styles, in menu order. */
-export const FLOOR_LABELS = { parquet: 'פרקט סל', planks: 'קרשים כהים', marble: 'שיש משובץ', concrete: 'בטון' };
+export const FLOOR_LABELS = { parquet: 'פרקט', planks: 'קרשים', marble: 'שיש', concrete: 'בטון' };
+
+/** Hebrew names of the ceiling styles. */
+const CEILING_LABELS = { wood: 'מהגוני', white: 'לבנה' };
 
 /** Whether the panel shows the full settings or only the name row. */
 let expanded = false;
@@ -113,33 +117,27 @@ export function rotateSelectedRoom(direction) {
 }
 
 /**
- * Turn the center pillar on or off. Art hung on the pillar is removed with it.
+ * Set the center pillar from the segmented control: off, or on with a side length. One undo
+ * step. Art hung on the pillar is removed when the pillar goes or changes size, because its
+ * faces move.
  *
- * @param {boolean} on Pillar wanted.
+ * @param {string} value 'off', or the side length in meters as text.
  * @returns {void}
  */
-function setPillar(on) {
+function setPillarChoice(value) {
   const room = selectedRoom();
   if (!room) return;
   const before = snapshot();
   room.pil = room.pil || { on: 0, s: DEFAULT_PILLAR_SIZE_M };
-  room.pil.on = on ? 1 : 0;
-  if (!on) state.a = state.a.filter((art) => !(art.rid === room.id && art.pl));
-  commitPlanEdit(before);
-}
-
-/**
- * Change the pillar size. Art on the pillar is removed, because its faces move.
- *
- * @param {string} text Side length, meters.
- * @returns {void}
- */
-function setPillarSize(text) {
-  const room = selectedRoom();
-  if (!room) return;
-  const before = snapshot();
-  room.pil.s = +text;
-  state.a = state.a.filter((art) => !(art.rid === room.id && art.pl));
+  const wasOn = !!room.pil.on;
+  const oldSize = room.pil.s;
+  if (value === 'off') room.pil.on = 0;
+  else {
+    room.pil.on = 1;
+    room.pil.s = +value;
+  }
+  const facesMoved = !room.pil.on || (wasOn && room.pil.s !== oldSize);
+  if (facesMoved) state.a = state.a.filter((art) => !(art.rid === room.id && art.pl));
   commitPlanEdit(before);
 }
 
@@ -151,6 +149,14 @@ function setPillarSize(text) {
 export function deleteSelectedRoom() {
   const roomId = session.selectedRoomId;
   if (state.L.rooms.length < 2 || !roomId) return;
+  const shown =
+    state.a.filter((art) => art.rid === roomId).length + state.p.filter((pedestal) => pedestal.rid === roomId).length;
+  // Undo brings it all back, but a room full of hung works deserves a question first.
+  if (
+    shown &&
+    !confirm(`בחדר הזה ${shown === 1 ? 'יצירה אחת מוצגת' : `${shown} יצירות מוצגות`}. למחוק אותו? אפשר לבטל עם ↶.`)
+  )
+    return;
   const before = snapshot();
   state.L.rooms = state.L.rooms.filter((room) => room.id !== roomId);
   state.L.doors = (state.L.doors || []).filter((door) => door.rid !== roomId);
@@ -191,7 +197,7 @@ function walkIntoSelectedRoom() {
 
 /**
  * Expand or collapse the panel. When expanding, scroll the plan so the room stays visible
- * between the top toolbar (62 px) and the panel.
+ * between the top bars (about 110 px with the room chips) and the panel.
  *
  * @returns {void}
  */
@@ -202,7 +208,7 @@ function toggleExpanded() {
   if (!expanded || !room) return;
   const panelHeight = byId('pp').offsetHeight;
   const roomCenterY = toScreenY(room.z + room.d / 2);
-  const top = 62;
+  const top = 110;
   const bottom = planHeight() - 64 - panelHeight;
   if (roomCenterY > bottom - 20 || roomCenterY < top) {
     planView.z += (roomCenterY - (top + bottom) / 2) / planView.scale;
@@ -211,7 +217,7 @@ function toggleExpanded() {
 }
 
 /**
- * A labeled number input for a dimension.
+ * A labeled number input for a dimension, label above the box so three fit on a phone.
  *
  * @param {string} label Hebrew label.
  * @param {'w'|'d'|'h'} key Dimension.
@@ -220,29 +226,81 @@ function toggleExpanded() {
  * @returns {HTMLElement} Label with input.
  */
 function dimensionInput(label, key, value, step) {
-  return el('label', {}, [
-    label + ' ',
+  return el('label', { className: 'pp-dim' }, [
+    label,
     el('input', {
-      attrs: { type: 'number', step, value: +(+value).toFixed(2) },
+      attrs: { type: 'number', step, value: +(+value).toFixed(2), inputmode: 'decimal', 'data-dim': key },
       on: { change: (event) => setRoomDimension(key, event.target.value) },
     }),
   ]);
 }
 
 /**
- * A select element.
+ * A segmented control: one button per choice, the current one highlighted.
  *
+ * @param {string} label Hebrew label of the row.
  * @param {Array<[string, string]>} options [value, label] pairs.
- * @param {string} selected Selected value.
- * @param {(value: string) => void} onChange Change handler.
- * @returns {HTMLElement} The select.
+ * @param {string} selected Current value.
+ * @param {(value: string) => void} onPick Called with the chosen value.
+ * @returns {HTMLElement} Labeled row.
  */
-function selectInput(options, selected, onChange) {
-  return el(
-    'select',
-    { on: { change: (event) => onChange(event.target.value) } },
-    options.map(([value, label]) => el('option', { attrs: { value, selected: value === selected }, text: label })),
+function segmented(label, options, selected, onPick) {
+  return el('div', { className: 'pp-line' }, [
+    el('span', { className: 'pp-label', text: label }),
+    el(
+      'div',
+      { className: 'seg', attrs: { role: 'group', 'aria-label': label } },
+      options.map(([value, text]) => button(text, () => onPick(value), value === selected)),
+    ),
+  ]);
+}
+
+/**
+ * The chips under the top bar: "כל המבנה" (fit the whole building, no room selected) and one
+ * chip per room, the selected one highlighted. Tapping a room selects it and brings it to the
+ * middle of the screen.
+ *
+ * @returns {void}
+ * Side effects: replaces the children of #prooms, may move the plan view.
+ */
+export function renderRoomChips() {
+  const chips = byId('prooms');
+  if (session.mode !== 'plan') return;
+  const all = button(
+    'כל המבנה',
+    () => {
+      session.selectedRoomId = null;
+      expanded = false;
+      fitView();
+      renderRoomPanel();
+    },
+    !session.selectedRoomId,
   );
+  // Room names are the owner's typing: set as text by button(), never as HTML.
+  const rooms = state.L.rooms.map((room) => {
+    const chip = button(room.n || 'חדר', () => selectRoom(room.id), room.id === session.selectedRoomId);
+    chip.dataset.rid = room.id;
+    return chip;
+  });
+  chips.replaceChildren(all, ...rooms);
+  const current = chips.querySelector('button.on');
+  if (current) current.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+/**
+ * Select a room from its chip and center the plan on it.
+ *
+ * @param {string} roomId Room id.
+ * @returns {void}
+ */
+function selectRoom(roomId) {
+  const room = state.L.rooms.find((candidate) => candidate.id === roomId);
+  if (!room) return;
+  session.selectedRoomId = roomId;
+  planView.x = room.x + room.w / 2;
+  planView.z = room.z + room.d / 2;
+  session.planDirty = true;
+  renderRoomPanel();
 }
 
 /**
@@ -251,6 +309,7 @@ function selectInput(options, selected, onChange) {
  * @returns {void}
  */
 export function renderRoomPanel() {
+  renderRoomChips();
   const panel = byId('pp');
   if (session.mode !== 'plan' || !session.selectedRoomId) {
     panel.classList.remove('on');
@@ -264,78 +323,91 @@ export function renderRoomPanel() {
   }
   room.pil = room.pil || { on: 0, s: DEFAULT_PILLAR_SIZE_M };
 
-  const nameRow = el('div', { className: 'row' }, [
-    el('input', { props: { value: room.n }, on: { change: (event) => setRoomProperty('n', event.target.value) } }),
-    button(expanded ? '▾ סגור' : '▴ הגדרות', toggleExpanded),
-    button('🚶', walkIntoSelectedRoom),
-    button('🗑', deleteSelectedRoom),
-  ]);
+  const size = `${+room.w.toFixed(2)} × ${+room.d.toFixed(2)} מ׳, גובה ${+(+room.h).toFixed(2)}`;
+  panel.classList.toggle('expanded', expanded);
   if (!expanded) {
-    panel.replaceChildren(nameRow);
+    // Collapsed: a card that names the room and offers the two common actions.
+    panel.replaceChildren(
+      el('div', { className: 'pp-card' }, [
+        el('div', {}, [el('b', { text: room.n || 'חדר' }), el('div', { className: 'm', text: size })]),
+        el('div', { className: 'pp-card-actions' }, [
+          el('button', { attrs: { id: 'pp-edit' }, text: '✏️ עריכת החדר', on: { click: toggleExpanded } }),
+          button('🚶 כניסה', walkIntoSelectedRoom),
+        ]),
+      ]),
+    );
     panel.classList.add('on');
     return;
   }
   const swatches = WALL_COLORS.map((color) =>
-    el('span', {
+    el('button', {
       className: 'sw' + (room.wall === color ? ' on' : ''),
       style: { background: color },
+      attrs: { 'aria-label': `צבע קיר ${color}`, 'aria-pressed': String(room.wall === color) },
       on: { click: () => setRoomProperty('wall', color) },
     }),
   );
+  const pillarValue = room.pil.on ? String(room.pil.s) : 'off';
   panel.replaceChildren(
-    nameRow,
-    el('div', { className: 'row' }, [
+    el('div', { className: 'panel-head' }, [
+      el('h2', { text: 'עריכת חדר' }),
+      el('button', { attrs: { id: 'pp-done' }, text: '✓ סיום', on: { click: toggleExpanded } }),
+    ]),
+    el('label', { className: 'pp-name' }, [
+      'שם החדר',
+      el('input', { props: { value: room.n }, on: { change: (event) => setRoomProperty('n', event.target.value) } }),
+    ]),
+    el('div', { className: 'pp-dims' }, [
       dimensionInput('רוחב', 'w', room.w, 0.5),
       dimensionInput('עומק', 'd', room.d, 0.5),
       dimensionInput('גובה', 'h', room.h, 0.5),
     ]),
-    el('div', { className: 'row' }, [
-      'גודל ',
-      button('−10%', () => scaleSelectedRoom(0.9)),
-      button('+10%', () => scaleSelectedRoom(1.1)),
-      ' סיבוב ',
-      button('⟲ 90°', () => rotateSelectedRoom(-1)),
-      button('⟳ 90°', () => rotateSelectedRoom(1)),
-    ]),
-    el('div', { className: 'row' }, [
-      'קירות ',
-      ...swatches,
-      el('input', {
-        attrs: { type: 'color', value: room.wall },
-        on: { change: (event) => setRoomProperty('wall', event.target.value) },
-      }),
-    ]),
-    el('div', { className: 'row' }, [
-      'רצפה ',
-      selectInput(/** @type {Array<[string, string]>} */ (Object.entries(FLOOR_LABELS)), room.floor, (value) =>
-        setRoomProperty('floor', value),
-      ),
-      ' תקרה ',
-      selectInput(
-        [
-          ['wood', 'לייסטים מהגוני'],
-          ['white', 'לבנה'],
-        ],
-        room.ceil === 'white' ? 'white' : 'wood',
-        (value) => setRoomProperty('ceil', value),
-      ),
-    ]),
-    el('div', { className: 'row' }, [
-      el('label', {}, [
-        el('input', {
-          attrs: { type: 'checkbox', checked: !!room.pil.on },
-          on: { change: (event) => setPillar(event.target.checked) },
-        }),
-        ' עמוד במרכז',
+    el('div', { className: 'pp-line' }, [
+      el('span', { className: 'pp-label', text: 'גודל וסיבוב' }),
+      el('div', { className: 'pp-buttons' }, [
+        el('button', { attrs: { dir: 'ltr' }, text: '−10%', on: { click: () => scaleSelectedRoom(0.9) } }),
+        el('button', { attrs: { dir: 'ltr' }, text: '+10%', on: { click: () => scaleSelectedRoom(1.1) } }),
+        button('⟲ 90°', () => rotateSelectedRoom(-1)),
+        button('⟳ 90°', () => rotateSelectedRoom(1)),
       ]),
-      ' ',
-      selectInput(
-        PILLAR_SIZES_M.map((size) => [String(size), `${size}×${size}`]),
-        String(room.pil.s),
-        setPillarSize,
-      ),
-      ' ',
-      button('⧉ שכפל', duplicateSelectedRoom),
+    ]),
+    el('div', { className: 'pp-line' }, [
+      el('span', { className: 'pp-label', text: 'קירות' }),
+      el('div', { className: 'pp-buttons' }, [
+        ...swatches,
+        el('input', {
+          attrs: { type: 'color', value: room.wall, 'aria-label': 'צבע אחר' },
+          on: { change: (event) => setRoomProperty('wall', event.target.value) },
+        }),
+      ]),
+    ]),
+    segmented('רצפה', /** @type {Array<[string, string]>} */ (Object.entries(FLOOR_LABELS)), room.floor, (value) =>
+      setRoomProperty('floor', value),
+    ),
+    segmented(
+      'תקרה',
+      /** @type {Array<[string, string]>} */ (Object.entries(CEILING_LABELS)),
+      room.ceil === 'white' ? 'white' : 'wood',
+      (value) => setRoomProperty('ceil', value),
+    ),
+    segmented(
+      'עמוד במרכז',
+      [
+        ['off', 'בלי'],
+        ...PILLAR_SIZES_M.map((size) => /** @type {[string, string]} */ ([String(size), `${size}×${size}`])),
+      ],
+      pillarValue,
+      setPillarChoice,
+    ),
+    el('div', { className: 'pp-actions' }, [
+      button('🚶 כניסה לחדר', walkIntoSelectedRoom),
+      button('⧉ שכפול', duplicateSelectedRoom),
+      el('button', {
+        className: 'pp-delete',
+        text: '🗑 מחיקה',
+        attrs: state.L.rooms.length < 2 ? { disabled: true, title: 'חייב להישאר חדר אחד' } : {},
+        on: { click: deleteSelectedRoom },
+      }),
     ]),
   );
   panel.classList.add('on');

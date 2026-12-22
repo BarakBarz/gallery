@@ -129,6 +129,145 @@
         max-height: 42%;
         z-index: 6;
       }
+      /* Wide screens: the room sheet and the templates screen sit at the side of the plan, so the
+         plan stays visible and the controls keep a phone-like width. */
+      @media (min-width: 900px) and (min-height: 500px) {
+        body.pm #pp,
+        body.pm #mp {
+          inset: calc(env(safe-area-inset-top, 0px) + 110px) 12px 70px auto;
+          width: 380px;
+          max-height: none;
+          height: max-content;
+          max-height: calc(100% - 190px);
+          border-radius: 16px;
+        }
+      }
+      /* One sheet at a time: the templates screen (#mp) hides the room panel while it is open. */
+      body.pm:has(#mp.on) #pp {
+        display: none;
+      }
+      /* Editing a room takes most of a phone screen; the plan stays visible above it. */
+      #pp.expanded {
+        max-height: 68%;
+      }
+      .pp-card {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .pp-card b {
+        font-size: 17px;
+      }
+      .pp-card-actions {
+        display: flex;
+        gap: 6px;
+      }
+      .pp-card-actions button {
+        min-height: 44px;
+      }
+      #pp .pp-name,
+      #pp .pp-dim {
+        display: block;
+        font-size: 13px;
+        opacity: 0.9;
+      }
+      .pp-name input,
+      .pp-dim input {
+        display: block;
+        width: 100%;
+        min-height: 44px;
+        box-sizing: border-box;
+        margin-top: 4px;
+        font-size: 16px; /* 16 px or more: iOS does not zoom into the field */
+      }
+      .pp-dims {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        margin: 8px 0;
+      }
+      .pp-line {
+        margin: 10px 0;
+      }
+      .pp-label {
+        display: block;
+        font-size: 13px;
+        opacity: 0.85;
+        margin-bottom: 4px;
+      }
+      .pp-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .pp-buttons button {
+        min-height: 44px;
+      }
+      .pp-buttons .sw {
+        width: 34px;
+        height: 34px;
+        min-height: 34px;
+        padding: 0;
+      }
+      .pp-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 14px;
+      }
+      .pp-actions button {
+        flex: 1 1 30%;
+        min-height: 48px;
+      }
+      .pp-delete {
+        color: #ff8a80;
+        border-color: #ff8a8066;
+      }
+      /* Templates and backup screen (layout-io.js). */
+      .tpl-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 8px;
+        margin: 8px 0;
+      }
+      .tpl {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 8px;
+        min-height: 96px;
+      }
+      .tpl svg {
+        width: 100%;
+        height: 56px;
+      }
+      .tpl.on {
+        border-color: var(--ac);
+        box-shadow: 0 0 0 2px var(--ac) inset;
+      }
+      .tpl-go {
+        display: block;
+        width: 100%;
+        min-height: 48px;
+        margin-top: 8px;
+        background: var(--ac);
+        color: var(--bg);
+        font-weight: 700;
+      }
+      .tpl-go:disabled {
+        opacity: 0.45;
+      }
+      .backup-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .backup-buttons > * {
+        min-height: 44px;
+      }
       .panel label {
         display: inline-block;
         margin: 4px 0;
@@ -628,6 +767,53 @@
       }
       body.pm #pbar {
         display: flex;
+        /* One row on a phone: the room chips sit right under it. */
+        flex-wrap: nowrap;
+        overflow-x: auto;
+      }
+      #pbar button {
+        flex: none;
+        min-height: 40px;
+      }
+      body.pm #prooms {
+        display: flex;
+      }
+      #prooms {
+        display: none;
+        position: fixed;
+        top: calc(env(safe-area-inset-top, 0px) + 58px);
+        inset-inline: 8px;
+        z-index: 5;
+        gap: 6px;
+        overflow-x: auto;
+        padding-bottom: 2px;
+      }
+      #prooms button {
+        flex: none;
+        min-height: 36px;
+        border-radius: 18px;
+        padding: 0 14px;
+        white-space: nowrap;
+      }
+      #prooms button.on {
+        background: var(--ac);
+        color: var(--bg);
+        font-weight: 700;
+      }
+      #sn.on {
+        background: var(--ac);
+        color: var(--bg);
+      }
+      .mouse-only {
+        display: none;
+      }
+      @media (pointer: fine) {
+        .touch-only {
+          display: none;
+        }
+        .mouse-only {
+          display: inline;
+        }
       }
       body.pm #tb {
         display: flex;
@@ -785,7 +971,7 @@
       body.viewer #r2,
       body.viewer #sn,
       body.viewer #templates-open,
-      body.viewer #export-open,
+      body.viewer #prooms,
       body.viewer #tb,
       body.viewer #pp,
       body.viewer #sp .edit-only {
@@ -1095,17 +1281,23 @@
     <button id="run" aria-pressed="false" title="ריצה">🏃</button>
     <div id="h"></div>
     <canvas id="pv"></canvas>
+    <!-- Plan editor top: back, undo, snap, fit, templates; then one chip per room (menus stage 6). -->
     <div class="bar" id="pbar">
-      <button id="plan-close">⬅ לגלריה</button><button id="u2">↶</button><button id="r2">↷</button
-      ><button id="sn">🧲 צמוד</button><button id="templates-open">📐 תבניות</button
-      ><button id="export-open">📤 ייצוא</button><button id="plan-fit">⤢</button>
+      <button id="plan-close">⬅ גלריה</button><button id="u2" aria-label="ביטול">↶</button
+      ><button id="r2" aria-label="חזרה">↷</button
+      ><button id="sn" aria-pressed="false" aria-label="הצמדה" title="הצמדה: מידות עגולות בקפיצות של חצי מטר">🧲</button
+      ><button id="plan-fit" aria-label="כל המבנה במסך">⤢</button><button id="templates-open">📐 תבניות</button>
     </div>
+    <div id="prooms" role="group" aria-label="חדרים"></div>
     <div id="tb">
       <button id="t_sel" class="on">☝ בחירה</button><button id="add-room">➕ חדר</button
       ><button id="add-corridor">➕ מסדרון</button><button id="t_door">🚪 פתח</button>
     </div>
     <div id="ph">
-      גרור קיר למתיחה · Shift = צמוד ומדויק · גלגלת או צביטה = זום · גרור ברקע = הזזה · לחיצה ארוכה על יצירה = מעבר אליה
+      <span class="touch-only">גוררים קיר כדי למתוח · שתי אצבעות לזום · לחיצה ארוכה על יצירה = מעבר אליה</span>
+      <span class="mouse-only"
+        >גרור קיר למתיחה · Shift = צמוד ומדויק · גלגלת = זום · גרור ברקע = הזזה · לחיצה ארוכה על יצירה = מעבר אליה</span
+      >
     </div>
     <div id="pp" class="panel"></div>
     <div id="mp" class="panel"></div>

@@ -231,6 +231,7 @@ export function setTool(next) {
 function toggleSnap() {
   snapEnabled = !snapEnabled;
   byId('sn').classList.toggle('on', snapEnabled);
+  byId('sn').setAttribute('aria-pressed', String(snapEnabled));
 }
 
 /**
