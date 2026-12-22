@@ -185,3 +185,67 @@ export function batchFields(details) {
   const dt = cleanDate(details.dt);
   return { y: plaqueAfterDate(String(details.y || '').trim(), dt), dt, ds: cleanDescription(details.ds) };
 }
+
+/**
+ * One thing a visitor can open for a closer look: a hung work or a pedestal with a sculpture.
+ *
+ * @typedef {object} Placement
+ * @property {'art'|'ped'} kind Hung artwork or pedestal.
+ * @property {string} id Artwork or pedestal id.
+ */
+
+/**
+ * The order of "הקודמת" and "הבאה" in the closer look: room by room in the plan's order, in
+ * each room the hung works first and then the sculptures, each in the order they were added.
+ * Pedestals without a sculpture and art whose work is gone are left out.
+ *
+ * @param {Array<{id: string}>} rooms Rooms, in plan order.
+ * @param {Artwork[]} artworks Hung artworks.
+ * @param {Pedestal[]} pedestals Pedestals.
+ * @param {Work[]} works Library (to skip placements whose work was deleted).
+ * @returns {Placement[]} Everything that can be opened, in order.
+ */
+export function galleryOrder(rooms, artworks, pedestals, works) {
+  const exists = new Set(works.map((work) => work.id));
+  const roomIndex = new Map(rooms.map((room, index) => [room.id, index]));
+  /** @type {Array<Placement & {room: number, group: number, index: number}>} */
+  const all = [
+    ...artworks
+      .filter((art) => exists.has(art.w))
+      .map((art, index) => ({
+        kind: /** @type {'art'} */ ('art'),
+        id: art.id,
+        room: roomIndex.get(art.rid) ?? rooms.length,
+        group: 0,
+        index,
+      })),
+    ...pedestals
+      .filter((pedestal) => pedestal.m && exists.has(pedestal.m))
+      .map((pedestal, index) => ({
+        kind: /** @type {'ped'} */ ('ped'),
+        id: pedestal.id,
+        room: roomIndex.get(pedestal.rid) ?? rooms.length,
+        group: 1,
+        index,
+      })),
+  ];
+  all.sort((a, b) => a.room - b.room || a.group - b.group || a.index - b.index);
+  return all.map(({ kind, id }) => ({ kind, id }));
+}
+
+/**
+ * The placement before or after the current one, going round at the ends.
+ *
+ * @param {Placement[]} order From `galleryOrder`.
+ * @param {'art'|'ped'} kind Kind of the current one.
+ * @param {string} id Id of the current one.
+ * @param {1|-1} step 1 for the next, -1 for the previous.
+ * @returns {{placement: Placement, position: number}|null} The neighbor and its 1-based position,
+ *   or null when the current one is not in the order or is the only one.
+ */
+export function stepPlacement(order, kind, id, step) {
+  const index = order.findIndex((placement) => placement.kind === kind && placement.id === id);
+  if (index < 0 || order.length < 2) return null;
+  const next = (index + step + order.length) % order.length;
+  return { placement: order[next], position: next + 1 };
+}

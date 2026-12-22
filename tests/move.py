@@ -236,6 +236,25 @@ async def main():
         await ev("()=>undo()")
         check("undo puts the work back on the wall", (await ev(art)) is not None)
 
+        # Menus stage 7: "הקודמת" and "הבאה" in the closer look, also the arrow keys and a swipe.
+        await ev("""()=>{S.w.push({id:'w2',n:'הר',y:'2026',t:'i',r:1,d:S.w.find(w=>w.id==='w1').d});
+          S.a.push({id:'a2',w:'w2',p:[0.13,1.7,3],n:[1,0,0],h:1,rid:S.L.rooms[0].id,pl:0});rebuild();openWV('art','a1')}""")
+        await pg.wait_for_timeout(300)
+        check("closer look: counts the works on display", await pg.inner_text(".wv-count") == "1 מתוך 2")
+        await pg.locator(".wv-next").tap()
+        await pg.wait_for_timeout(300)
+        check("closer look: next shows the second work", "הר" in await pg.inner_text("#work-view .wv-caption"))
+        await pg.keyboard.press("ArrowRight")
+        await pg.wait_for_timeout(300)
+        check("closer look: ArrowRight goes back (right to left)", "ים" in await pg.inner_text("#work-view .wv-caption"))
+        await pg.mouse.move(120, 400); await pg.mouse.down(); await pg.mouse.move(300, 410, steps=6); await pg.mouse.up()
+        await pg.wait_for_timeout(300)
+        check("closer look: a swipe to the right shows the next one and does not close",
+              "הר" in await pg.inner_text("#work-view .wv-caption") and not await ev("()=>document.getElementById('work-view').hidden"))
+        await pg.screenshot(path=str(OUT / "move_closer_look_nav_phone.png"))
+        await pg.locator(".wv-close").tap()
+        await ev("()=>{S.a=S.a.filter(a=>a.id!=='a2');S.w=S.w.filter(w=>w.id!=='w2');rebuild()}")
+
         # Edit mode off: a long press gives no move option.
         await ev("()=>{const e=document.getElementById('ed');e.checked=false;e.dispatchEvent(new Event('change'))}")
         await long_press(*CENTER)

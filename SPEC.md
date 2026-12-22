@@ -140,7 +140,7 @@ Same rules as above: one phase per session, tests and docs in the same change, s
 4. Uploading several works with shared details; drag and drop on a computer.
 5. Menus for hanging, a hung work and a sculpture.
 6. Building editor and templates.
-7. Sharing, sign-in and viewer mode.
+7. Sharing, sign-in and viewer mode. The sign-in screen already matched the design, so it is unchanged; sharing got quick choices and a send button, and the closer look got previous and next.
 
 ## 11. Known limits to tell the owner honestly
 - Free project pauses after a week without activity; restore is possible for a limited time.

@@ -43,6 +43,9 @@ let viewers = [];
 let loadError = '';
 let busy = false;
 
+/** The quick choices of "כמה אנשים". */
+const USES_CHOICES = [1, 2, 5, 10];
+
 /**
  * Open the Share panel and load the lists.
  *
@@ -163,20 +166,30 @@ function freshLinkBox() {
   const field = /** @type {HTMLInputElement} */ (
     el('input', { id: 'share-link', attrs: { readonly: true, dir: 'ltr' }, props: { value: freshLink } })
   );
-  const copyButton = el('button', { id: 'share-copy', className: 'gate-primary', text: '📋 העתקה' });
+  const copyButton = el('button', {
+    id: 'share-copy',
+    className: typeof navigator.share === 'function' ? '' : 'gate-primary',
+    text: '📋 העתקה',
+  });
   copyButton.addEventListener('click', () => copyLink(field, copyButton));
   const canShare = typeof navigator.share === 'function';
   return el('div', { className: 'share-fresh' }, [
     el('p', { text: 'הקישור מוכן. שלחו אותו למי שהזמנתם:' }),
     field,
-    el('div', { className: 'row' }, [
-      copyButton,
+    el('div', { className: 'share-send' }, [
       canShare &&
-        button('📤 שליחה', () =>
-          navigator.share({ title: 'הזמנה לגלריה', url: freshLink }).catch(() => {
-            // The admin closed the share sheet; nothing to do.
-          }),
-        ),
+        el('button', {
+          className: 'gate-primary',
+          attrs: { id: 'share-send' },
+          text: '📤 שליחה (וואטסאפ, מייל…)',
+          on: {
+            click: () =>
+              navigator.share({ title: 'הזמנה לגלריה', url: freshLink }).catch(() => {
+                // The admin closed the share sheet; nothing to do.
+              }),
+          },
+        }),
+      copyButton,
     ]),
     el('p', {
       className: 'm',
@@ -204,14 +217,49 @@ function createForm() {
       props: { value: String(DEFAULT_INVITE_USES) },
     })
   );
+  // Quick choices for "how many people"; the number field stays for any other count.
+  const chips = USES_CHOICES.filter((count) => count >= MIN_INVITE_USES && count <= MAX_INVITE_USES).map((count) =>
+    el('button', {
+      text: String(count),
+      attrs: { type: 'button', 'data-uses': count, 'aria-pressed': String(count === DEFAULT_INVITE_USES) },
+      className: count === DEFAULT_INVITE_USES ? 'on' : '',
+      on: {
+        click: () => {
+          usesInput.value = String(count);
+          markUses();
+        },
+      },
+    }),
+  );
+  /**
+   * Highlight the chip that matches the number field, if any.
+   *
+   * @returns {void}
+   */
+  const markUses = () => {
+    for (const chip of chips) {
+      const on = chip.dataset.uses === String(clampMaxUses(usesInput.value));
+      chip.classList.toggle('on', on);
+      chip.setAttribute('aria-pressed', String(on));
+    }
+  };
+  usesInput.addEventListener('input', markUses);
   const form = el('form', { className: 'share-form', attrs: { novalidate: true } }, [
-    el('label', {}, ['שם לקישור (לא חובה) ', labelInput]),
-    el('label', {}, ['כמה אנשים יכולים להיכנס בו ', usesInput]),
+    el('label', {}, ['למי הקישור? (לא חובה)', labelInput]),
+    el('div', { className: 'share-uses' }, [
+      el('span', { text: 'כמה אנשים יכולים להיכנס בו' }),
+      el('div', { className: 'seg', attrs: { role: 'group', 'aria-label': 'כמה אנשים' } }, chips),
+      el('label', { className: 'share-other' }, ['או מספר אחר', usesInput]),
+    ]),
     el('button', {
       id: 'share-create',
       className: 'gate-primary',
-      text: '🔗 יצירת קישור הזמנה',
+      text: '🔗 יצירת קישור',
       attrs: { type: 'submit', disabled: busy },
+    }),
+    el('p', {
+      className: 'm',
+      text: `הקישור עובד ${INVITE_LIFETIME_HOURS} שעות. מי שנכנס בו רק צופה, ולא יכול לשנות כלום.`,
     }),
   ]);
   form.addEventListener('submit', (event) => {
@@ -229,10 +277,14 @@ function createForm() {
 function invitesList() {
   if (!invites.length) return el('p', { className: 'm', text: 'עדיין לא נוצרו קישורים.' });
   const now = Date.now();
+  // Working links first: those are the ones the owner may want to cancel.
+  const sorted = [...invites].sort(
+    (a, b) => Number(inviteState(a, now) !== 'active') - Number(inviteState(b, now) !== 'active'),
+  );
   return el(
     'div',
     { id: 'share-invites' },
-    invites.map((invite) => {
+    sorted.map((invite) => {
       const stateNow = inviteState(invite, now);
       return el('div', { className: 'share-row', attrs: { 'data-state': stateNow } }, [
         el('div', {}, [
@@ -313,11 +365,17 @@ function viewersList() {
 function render() {
   const panel = byId('share');
   if (!panel.classList.contains('on')) return;
+  const now = Date.now();
+  const activeLinks = invites.filter((invite) => inviteState(invite, now) === 'active').length;
+  const activeViewers = viewers.filter((viewer) => !viewer.revoked).length;
   panel.replaceChildren(
-    el('b', { text: '🔗 שיתוף הגלריה' }),
+    el('div', { className: 'panel-head' }, [
+      el('h2', { text: 'שיתוף' }),
+      el('button', { text: '✕ סגור', attrs: { id: 'share-close' }, on: { click: closeShare } }),
+    ]),
     el('p', {
       className: 'm',
-      text: 'צרו קישור הזמנה ושלחו אותו. מי שנכנס בקישור ומתחבר עם Google או עם קוד למייל יוכל לצפות בגלריה, בלי לשנות דבר.',
+      text: 'יוצרים קישור ושולחים אותו. מי שנכנס בו מתחבר עם Google או עם קוד למייל, ואז יכול לצפות בגלריה.',
     }),
     freshLink ? freshLinkBox() : createForm(),
     freshLink &&
@@ -326,10 +384,11 @@ function render() {
         render();
       }),
     loadError && el('p', { className: 'gate-error', text: loadError }),
-    el('h3', { text: 'קישורים' }),
+    el('h3', {
+      text: activeLinks ? `קישורים (${activeLinks === 1 ? 'פעיל אחד' : `${activeLinks} פעילים`})` : 'קישורים',
+    }),
     invitesList(),
-    el('h3', { text: 'צופים' }),
+    el('h3', { text: activeViewers ? `צופים (${activeViewers})` : 'צופים' }),
     viewersList(),
-    el('p', {}, [button('סגור', closeShare)]),
   );
 }
