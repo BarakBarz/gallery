@@ -221,6 +221,18 @@ function workCard(work) {
 }
 
 /**
+ * Open the works screen straight on one work's editor (from the menu of a hung work).
+ *
+ * @param {string} workId Work id.
+ * @returns {void}
+ * Side effects: opens #lib.
+ */
+export function openWorkEditor(workId) {
+  openScreen('lib');
+  editWork(workId);
+}
+
+/**
  * Open the editor of one work inside the works screen.
  *
  * @param {string|null} workId Work id, or null to go back to the grid.

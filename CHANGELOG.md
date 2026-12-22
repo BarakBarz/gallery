@@ -5,6 +5,7 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 ## [Unreleased]
 
 ### Added
+- New menus in the gallery. Hanging: "מה לתלות כאן?" with the sizes as one control and the works as cards with names, those not yet shown first, and a button to add new pictures. A hung work: its picture, name and year, sizes, "הזזה", "צפייה", "פרטים" (opens it on the works screen) and "הורדה מהקיר". A pedestal: size, height and turning, tipping under "הטיה (מתקדם)", choosing or changing the sculpture, "צפייה", moving and removing.
 - Adding works has a review step: each picked file gets a name (from the file name) that can be changed, can be removed from the list, and a year or age, date and description can be given once for the whole batch. Files that are not pictures or GLB models are left out with a note.
 - On a phone, "📷 צילום יצירה" opens the camera. On a computer, pictures and GLB files can be dragged onto the window.
 - Each work can have a date and a description. Picking a date fills an empty year with the date's year. The description is shown when the work is opened, and the search looks in it too. Needs `supabase/migrations/0006_work_details.sql` for the cloud; without it they stay on the device.
@@ -35,6 +36,7 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 - Browser test `tests/sculpture.py` (phone-sized touch screen as a viewer, and desktop with the mouse) and unit tests for the turning and zoom rules.
 
 ### Fixed
+- Hebrew descriptions are typed right to left.
 - Moving a local gallery to the cloud keeps each work's date and description.
 - Compressed sculpture files now show in the gallery. Scans and models made from a photo are often saved compressed (Draco or Meshopt); they opened in other online viewers but left the pedestal empty here. The app now loads the decoders for both.
 - A tap on the sculpture itself, not only on its pedestal, now opens it (and in edit mode, the pedestal's menu).
