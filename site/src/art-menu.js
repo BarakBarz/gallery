@@ -2,12 +2,14 @@
 /**
  * @file The 3D context menu: what happens after tapping a wall, floor, artwork or pedestal.
  * Hang a work at the nail, move or resize a hung work, add, lift, place or remove a pedestal,
- * choose its model and adjust the model's rotation, scale and the pedestal height.
+ * choose its model and adjust the model's rotation, scale and the pedestal height. Since menus
+ * stage 5 each menu opens with a header (picture, name, year) and big touch-sized controls.
  *
  * Owns: hanging and pedestal actions, the hint line (#h) while a pedestal or artwork is carried.
  * The placement math lives in hang.js (pure, unit tested).
  * Must not: edit rooms (room-panel.js) or know about pointer input (controls.js).
- * Depends on: state.js, app.js, panels.js, artworks.js, world.js, layout.js, hang.js, dom.js, util.js.
+ * Depends on: state.js, app.js, panels.js, artworks.js, world.js, layout.js, hang.js, dom.js, util.js,
+ *   library.js, work-view.js.
  */
 
 import { cancelArtworkMove, finishGalleryEdit, recordHistory, save, snapshot } from './app.js';
@@ -15,14 +17,17 @@ import { DEFAULT_PEDESTAL_HEIGHT_M, applyModelTransform, rebuildArtworks, rebuil
 import { button, byId, el } from './dom.js';
 import { placeOnWall, resizedPosition } from './hang.js';
 import { DEFAULT_CEILING_M, roomIdAt } from './layout.js';
-import { closePanels, showPanel, thumbnailImage } from './panels.js';
+import { placementCount } from './library.js';
+import { closePanels, openScreen, openWorkEditor, showPanel, thumbnailImage } from './panels.js';
 import { session, state } from './state.js';
 import { makeId } from './util.js';
+import { openWorkView } from './work-view.js';
 import { canStand, nailMarker } from './world.js';
 
 /** @typedef {import('./state.js').Artwork} Artwork */
 /** @typedef {import('./state.js').Pedestal} Pedestal */
 /** @typedef {import('./state.js').PickHit} PickHit */
+/** @typedef {import('./state.js').Work} Work */
 
 /** Image heights offered in the wall menu: [meters, Hebrew label]. */
 const HANG_SIZES = /** @type {Array<[number, string]>} */ ([
@@ -46,28 +51,80 @@ function cursor() {
 }
 
 /**
- * A grid of library works of one kind, each clickable. Shows a hint when there are none.
+ * A grid of library works of one kind to choose from. Works not yet in the gallery come first,
+ * because those are usually the ones being looked for. A button under it adds new works.
  *
  * @param {'i'|'g'} kind Images or models.
  * @param {(workId: string) => void} onPick Called with the chosen work id.
- * @returns {HTMLElement} Grid or hint paragraph.
+ * @returns {HTMLElement[]} Grid (or a hint when there are none) and the add button.
  */
 function worksGrid(kind, onPick) {
   const works = state.w.filter((work) => work.t === kind);
-  if (!works.length) return el('p', { text: 'אין עדיין. אפשר להעלות דרך "הוספה".' });
+  /**
+   * Whether a work is already on a wall or a pedestal.
+   *
+   * @param {Work} work Work.
+   * @returns {boolean} True when it is shown somewhere.
+   */
+  const shown = (work) => placementCount(work.id, state.a, state.p) > 0;
+  const ordered = [...works.filter((work) => !shown(work)), ...works.filter(shown)];
+  const addButton = el('button', {
+    className: 'mp-add',
+    text: kind === 'i' ? '＋ העלאת תמונה חדשה' : '＋ העלאת מודל חדש',
+    on: { click: () => openScreen('add') },
+  });
+  if (!works.length) {
+    return [el('p', { className: 'm', text: kind === 'i' ? 'עדיין אין תמונות.' : 'עדיין אין פסלים.' }), addButton];
+  }
+  const cards = ordered.map((work) =>
+    // Names are the owner's typing: always set as text, never as HTML.
+    el('button', { className: 'wc', attrs: { 'data-id': work.id }, on: { click: () => onPick(work.id) } }, [
+      el('div', { className: 'wc-pic' }, [
+        kind === 'i' ? thumbnailImage(work) : '🗿',
+        shown(work) ? el('span', { className: 'wc-badge', text: 'בגלריה' }) : null,
+      ]),
+      el('span', { className: 'wc-name', text: work.n || 'ללא שם' }),
+    ]),
+  );
+  return [el('div', { className: 'mp-grid' }, cards), addButton];
+}
+
+/**
+ * The top of a menu: a small picture, a title and a line under it.
+ *
+ * @param {Work|undefined} work Work shown, if any.
+ * @param {string} title Title (used when there is no work, or above its name).
+ * @returns {HTMLElement} Header.
+ */
+function menuHeader(work, title) {
+  const picture = work && work.t === 'i' ? thumbnailImage(work) : el('span', { text: work ? '🗿' : '🖼' });
+  const line = work ? [work.y, title].filter(Boolean).join(' · ') : '';
+  return el('div', { className: 'mp-head' }, [
+    work ? el('div', { className: 'mp-pic' }, [picture]) : null,
+    el('div', {}, [
+      el('b', { text: work ? work.n || 'ללא שם' : title }),
+      line ? el('div', { className: 'm', text: line }) : null,
+    ]),
+  ]);
+}
+
+/**
+ * A big row of buttons, for the actions of a menu.
+ *
+ * @param {Array<[string, () => void]>} actions [label, handler] pairs.
+ * @returns {HTMLElement} The row.
+ */
+function actionRow(actions) {
   return el(
     'div',
-    { className: 'grid' },
-    works.map((work) =>
-      kind === 'i'
-        ? thumbnailImage(work, () => onPick(work.id))
-        : el('div', { className: 't', on: { click: () => onPick(work.id) } }, ['📦', el('br'), work.n]),
-    ),
+    { className: 'mp-actions' },
+    actions.map(([label, onClick]) => button(label, onClick)),
   );
 }
 
 /**
- * Sliders for the model on a pedestal: rotation on three axes (degrees), scale, pedestal height.
+ * Sliders for the model on a pedestal: size, pedestal height and turning around (the usual
+ * three), and tipping forward or sideways under "מתקדם" (rarely needed, easy to get wrong).
  * The history snapshot is taken on the first move and recorded on release.
  *
  * @param {Pedestal} pedestal The pedestal.
@@ -87,40 +144,43 @@ function modelControls(pedestal) {
    * @returns {HTMLElement} Label wrapping the input.
    */
   const slider = (label, min, max, step, value, target) =>
-    el('label', {}, [
+    el('label', { className: 'mp-slider' }, [
       label,
       el('input', {
-        attrs: { type: 'range', min, max, step, value },
+        attrs: { type: 'range', min, max, step, value, 'data-target': target },
         on: {
           input: (event) => adjustModel(target, event.target.value),
           change: endModelAdjust,
         },
       }),
     ]);
+  const tipped = rotation[0] !== 0 || rotation[2] !== 0;
   return [
-    el('p', { text: 'סיבוב וגודל:' }),
-    ...['X', 'Y', 'Z'].map((axis, i) => slider(axis, -180, 180, 5, rotation[i], i)),
     slider('גודל', 0.3, 2, 0.05, pedestal.s || 1, SLIDER_SCALE),
     slider('גובה בסיס', 0.3, 1.6, 0.05, pedestal.ph || DEFAULT_PEDESTAL_HEIGHT_M, SLIDER_PEDESTAL_HEIGHT),
-    el('p', {}, [button('איפוס', resetModel)]),
+    slider('סיבוב', -180, 180, 5, rotation[1], 1),
+    el('details', { className: 'mp-more', props: { open: tipped } }, [
+      el('summary', { text: 'הטיה (מתקדם)' }),
+      slider('קדימה', -180, 180, 5, rotation[0], 0),
+      slider('לצד', -180, 180, 5, rotation[2], 2),
+    ]),
+    actionRow([['⟲ איפוס', resetModel]]),
   ];
 }
 
 /**
- * A row of the three hang sizes, the current one highlighted.
+ * The three hang sizes as one segmented control, the current one highlighted.
  *
  * @param {number} current Height now chosen, meters.
  * @param {(height: number) => void} onPick Called with the chosen height.
- * @returns {HTMLElement} Paragraph with the buttons.
+ * @returns {HTMLElement} The control.
  */
 function sizeButtons(current, onPick) {
-  /** @type {Array<Node|string>} */
-  const row = ['גודל: '];
-  HANG_SIZES.forEach(([height, label], i) => {
-    if (i) row.push(' ');
-    row.push(button(label, () => onPick(height), current === height));
-  });
-  return el('p', {}, row);
+  return el(
+    'div',
+    { className: 'seg mp-sizes', attrs: { role: 'group', 'aria-label': 'גודל' } },
+    HANG_SIZES.map(([height, label]) => button(label, () => onPick(height), current === height)),
+  );
 }
 
 /**
@@ -133,9 +193,12 @@ export function openMenu() {
   /** @type {Array<Node|null|undefined|false>} */
   let content;
   if (session.carriedArtworkId) {
-    content = [el('p', { text: 'יצירה בהרמה. ' + MOVE_HINT }), button('↩ החזר למקומו', cancelArtworkMove)];
+    content = [el('p', { text: 'יצירה בהרמה. ' + MOVE_HINT }), actionRow([['↩ החזר למקומו', cancelArtworkMove]])];
   } else if (session.carriedPedestalId) {
-    content = [el('p', { text: 'בסיס בהרמה. הקש על הרצפה כדי להניח.' }), button('↩ החזר למקומו', unliftPedestal)];
+    content = [
+      el('p', { text: 'בסיס בהרמה. הקש על הרצפה כדי להניח.' }),
+      actionRow([['↩ החזר למקומו', unliftPedestal]]),
+    ];
   } else if (!session.editEnabled) {
     content = [el('p', { text: 'מצב עריכה כבוי (⚙️ הגדרות).' })];
   } else if (!kind) {
@@ -145,25 +208,63 @@ export function openMenu() {
       session.hangHeightM = height;
       openMenu();
     });
-    content = [sizeChoice, worksGrid('i', hangWork)];
+    content = [menuHeader(undefined, 'מה לתלות כאן?'), sizeChoice, ...worksGrid('i', hangWork)];
   } else if (kind === 'floor') {
-    content = [button('➕ הוסף בסיס לפסל כאן', addPedestalAtNail)];
+    content = [menuHeader(undefined, 'רצפה'), actionRow([['➕ הוספת בסיס לפסל כאן', addPedestalAtNail]])];
   } else if (kind === 'ped') {
     const pedestal = state.p.find((candidate) => candidate.id === cursor().id);
+    const model = pedestal && pedestal.m ? state.w.find((work) => work.id === pedestal.m) : undefined;
     content = [
-      ...(pedestal && pedestal.m ? modelControls(pedestal) : []),
-      el('p', { text: 'בחר מודל לבסיס:' }),
-      worksGrid('g', putModelOnPedestal),
-      el('p', {}, [button('✋ הרם בסיס', liftPedestal), ' ', button('🗑 הסר בסיס', deletePedestal)]),
+      menuHeader(model, model ? 'פסל על בסיס' : 'בסיס ריק'),
+      ...(pedestal && model ? modelControls(pedestal) : []),
+      el('details', { className: 'mp-more', props: { open: !model } }, [
+        el('summary', { text: model ? 'החלפת הפסל' : 'בחירת פסל לבסיס' }),
+        ...worksGrid('g', putModelOnPedestal),
+      ]),
+      actionRow([
+        ...(model ? /** @type {Array<[string, () => void]>} */ ([['🔍 צפייה', () => viewOnMenu('ped')]]) : []),
+        ['✋ הזזת בסיס', liftPedestal],
+        ['🗑 הסרה', deletePedestal],
+      ]),
     ];
   } else {
     const art = state.a.find((candidate) => candidate.id === cursor().id);
+    const work = art && state.w.find((candidate) => candidate.id === art.w);
     content = [
+      menuHeader(work, 'על הקיר'),
       ...(art ? [sizeButtons(art.h, resizeArtwork)] : []),
-      el('p', {}, [button('✋ הזז יצירה', liftArtwork), ' ', button('🗑 הסר יצירה', deleteArtwork)]),
+      actionRow([
+        ['✋ הזזה', liftArtwork],
+        ['🔍 צפייה', () => viewOnMenu('art')],
+        ...(work ? /** @type {Array<[string, () => void]>} */ ([['✏️ פרטים', () => editDetails(work.id)]]) : []),
+      ]),
+      el('button', { className: 'mp-remove', text: 'הורדה מהקיר (נשארת ביצירות)', on: { click: deleteArtwork } }),
     ];
   }
   showPanel(content);
+}
+
+/**
+ * Open the closer look at the work or sculpture under the nail, as a visitor would see it.
+ *
+ * @param {'art'|'ped'} kind Hung work or pedestal.
+ * @returns {void}
+ */
+function viewOnMenu(kind) {
+  const id = cursor().id;
+  closePanels();
+  if (id) openWorkView(kind, id);
+}
+
+/**
+ * Open the works screen on this work's details (name, year, date, description).
+ *
+ * @param {string} workId Work id.
+ * @returns {void}
+ */
+function editDetails(workId) {
+  closePanels();
+  openWorkEditor(workId);
 }
 
 /**

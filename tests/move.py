@@ -100,11 +100,11 @@ async def main():
         await stand(4, 0, math.pi / 2)
         await long_press(*CENTER)
         text = await menu_text()
-        check("menu offers moving", "הזז יצירה" in text, text)
+        check("menu offers moving", "הזזה" in text, text)
         check("menu offers the three sizes", all(s in text for s in ("קטן", "בינוני", "גדול")), text)
 
         # Lift, then cancel by tapping the floor.
-        await click_menu("הזז יצירה")
+        await click_menu("הזזה")
         check("lifted: help line asks for a wall tap", await ev(carried))
         check("lifted: menu closed", not await menu_text())
         check("lifted: artwork still in its place", await ev(art) == original)
@@ -116,13 +116,13 @@ async def main():
 
         # Lift, then cancel with Escape.
         await long_press(*CENTER)
-        await click_menu("הזז יצירה")
+        await click_menu("הזזה")
         await pg.keyboard.press("Escape")
         check("Escape puts it back", await ev(art) == original and not await ev(carried))
 
         # Lift, then cancel from the menu ("↩ החזר למקומו").
         await long_press(*CENTER)
-        await click_menu("הזז יצירה")
+        await click_menu("הזזה")
         await long_press(*CENTER)
         text = await menu_text()
         check("menu while lifted offers putting it back", "החזר למקומו" in text, text)
@@ -131,7 +131,7 @@ async def main():
 
         # Lift, then leave the gallery view.
         await long_press(*CENTER)
-        await click_menu("הזז יצירה")
+        await click_menu("הזזה")
         await ev("()=>openPlan()")
         await pg.wait_for_timeout(200)
         await ev("()=>closePlan()")
@@ -141,7 +141,7 @@ async def main():
         # Move it to the right wall of room 2 (x = 46), walking there while it is lifted.
         await stand(4, 0, math.pi / 2)
         await long_press(*CENTER)
-        await click_menu("הזז יצירה")
+        await click_menu("הזזה")
         await stand(40, 1, -math.pi / 2)
         await tap(*CENTER)
         moved = await ev(art)
@@ -171,7 +171,7 @@ async def main():
         # Back to room 1's wall for the next checks.
         await stand(40, 1, -math.pi / 2)
         await long_press(*CENTER)
-        await click_menu("הזז יצירה")
+        await click_menu("הזזה")
         await stand(4, 0, math.pi / 2)
         await tap(*CENTER)
         check("moved back to room 1", (await ev(art))["rid"] == rooms[0] and near((await ev(art))["p"], [0.13, 1.6, 0]))
@@ -179,7 +179,7 @@ async def main():
         # Move it onto the pillar of room 1 (2 m square at x 10, z 0): its west face is at x = 9.
         await stand(4, 0, math.pi / 2)
         await long_press(*CENTER)
-        await click_menu("הזז יצירה")
+        await click_menu("הזזה")
         await stand(5, 0.3, -math.pi / 2)
         await tap(*CENTER)
         pillar = await ev(art)
@@ -190,7 +190,7 @@ async def main():
 
         # A tap near a corner keeps the whole frame on the wall: room 1's top wall (z = -5) near x = 0.
         await long_press(*CENTER)
-        await click_menu("הזז יצירה")
+        await click_menu("הזזה")
         await stand(0.6, -2, 0)
         await tap(PHONE["width"] / 2 - 80, CENTER[1])  # a little left of straight ahead: about x = 0.2
         corner = await ev(art)
@@ -201,7 +201,7 @@ async def main():
         await stand(corner["p"][0], -2, 0)
         await long_press(*CENTER)
         text = await menu_text()
-        check("resize: menu open on the artwork", "הזז יצירה" in text, text)
+        check("resize: menu open on the artwork", "הזזה" in text, text)
         await click_menu("גדול")
         big = await ev(art)
         check("resize: size 1.6 m", big["h"] == 1.6, big["h"])
@@ -213,10 +213,33 @@ async def main():
         await ev("()=>undo()")
         check("resize: undo restores the size", (await ev(art))["h"] == 1)
 
+        # Menus stage 5: the header names the work; details open its editor; taking it down keeps the work.
+        await long_press(*CENTER)
+        text = await menu_text()
+        check("menu header shows the name and year", "ים" in text and "2025" in text, text)
+        check("menu offers view and details", "צפייה" in text and "פרטים" in text, text)
+        await click_menu("פרטים")
+        check("details open the work's editor", await pg.locator("#we-name").input_value() == "ים")
+        await pg.locator("#lib-close").tap()
+        await long_press(*CENTER)
+        undo_before = await ev("()=>HU.length")
+        await pg.locator("#mp .mp-remove").tap()
+        await pg.wait_for_timeout(250)
+        check("take down: off the wall, still in the works, one undo step",
+              await ev("()=>!S.a.some(a=>a.id==='a1') && S.w.some(w=>w.id==='w1') && HU.length") == undo_before + 1)
+        await long_press(*CENTER)
+        text = await menu_text()
+        check("empty wall: menu asks what to hang, with the work as a card",
+              "מה לתלות כאן?" in text and await pg.locator('#mp .wc[data-id="w1"]').count() == 1, text)
+        await pg.screenshot(path=str(OUT / "move_hang_menu_phone.png"))
+        await click_menu("סגור")
+        await ev("()=>undo()")
+        check("undo puts the work back on the wall", (await ev(art)) is not None)
+
         # Edit mode off: a long press gives no move option.
         await ev("()=>{const e=document.getElementById('ed');e.checked=false;e.dispatchEvent(new Event('change'))}")
         await long_press(*CENTER)
-        check("edit mode off: no move option", "הזז יצירה" not in await menu_text())
+        check("edit mode off: no move option", "הזזה" not in await menu_text())
         await ev("()=>{const e=document.getElementById('ed');e.checked=true;e.dispatchEvent(new Event('change'))}")
 
         check("no console errors", not errs, json.dumps(errs, ensure_ascii=False))

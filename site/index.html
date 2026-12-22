@@ -193,6 +193,93 @@
         font-size: 18px;
         cursor: pointer;
       }
+      /* The 3D menu (art-menu.js): header, sizes, a picker grid and big action buttons. */
+      #mp {
+        max-height: 62%;
+      }
+      .mp-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+      .mp-head b {
+        font-size: 17px;
+      }
+      .mp-pic {
+        flex: none;
+        width: 52px;
+        height: 52px;
+        border-radius: 8px;
+        overflow: hidden;
+        background: #2b1f18;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 26px;
+      }
+      .mp-pic img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .mp-sizes {
+        margin: 6px 0 10px;
+      }
+      .mp-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+        gap: 8px;
+        margin: 8px 0;
+      }
+      .mp-add,
+      .mp-remove {
+        display: block;
+        width: 100%;
+        min-height: 44px;
+        margin-top: 8px;
+      }
+      .mp-remove {
+        color: #ff8a80;
+        border-color: #ff8a8066;
+      }
+      .mp-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .mp-actions button {
+        flex: 1 1 30%;
+        min-height: 48px;
+      }
+      #mp .mp-slider {
+        /* A fixed label column, so the sliders line up whatever the label length. */
+        display: grid;
+        grid-template-columns: 5.5em 1fr;
+        align-items: center;
+        gap: 10px;
+        margin: 6px 0;
+      }
+      .mp-slider input {
+        width: 100%;
+        min-height: 32px;
+      }
+      .mp-more {
+        margin-top: 8px;
+      }
+      .mp-more summary {
+        min-height: 40px;
+        line-height: 40px;
+        cursor: pointer;
+        opacity: 0.85;
+      }
+      /* Owner text in Hebrew: the global textarea rule is left to right (for layout JSON). */
+      #we textarea,
+      #add textarea {
+        direction: rtl;
+        font-size: 15px;
+      }
       /* Add screen: pick buttons, then the review list (add-screen.js). */
       #add-review,
       #add.reviewing #add-pick {
