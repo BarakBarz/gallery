@@ -9,10 +9,11 @@
  *
  * Owns: the `#work-view` overlay and its history entry.
  * Must not: change the gallery. It only reads `state` and asks media.js for the file.
- * Depends on: media.js, state.js, dom.js, sculpture-view.js.
+ * Depends on: media.js, state.js, dom.js, sculpture-view.js, library.js.
  */
 
 import { byId, el } from './dom.js';
+import { formatDate } from './library.js';
 import { fullImageUrl } from './media.js';
 import { closeSculptureView, openSculptureView } from './sculpture-view.js';
 import { state } from './state.js';
@@ -85,10 +86,12 @@ export function openWorkView(kind, id) {
   const work = found.work;
   const view = byId('work-view');
   clearOverlay();
-  // Name and year come from the owner's typing: inserted as text, never as HTML.
+  // Name, year, date and description come from the owner's typing: inserted as text, never as HTML.
   const caption = el('div', { className: 'wv-caption' }, [
     el('b', { text: work.n || 'ללא שם' }),
     work.y && el('span', { text: work.y }),
+    work.dt && el('span', { className: 'wv-date', text: formatDate(work.dt) }),
+    work.ds && el('p', { className: 'wv-desc', text: work.ds }),
   ]);
   /** @type {Array<Node>} */
   const content = [];

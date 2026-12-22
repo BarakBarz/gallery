@@ -5,7 +5,8 @@
  *
  * Owns: opening and closing these, the works list, uploads, the quality setting.
  * Must not: contain editing rules for rooms or art (see art-menu.js, room-panel.js).
- * Depends on: dom.js, state.js, app.js, artworks.js, world.js, media.js, cloud-sync.js, library.js.
+ * Depends on: dom.js, state.js, app.js, artworks.js, world.js, media.js, cloud-sync.js, library.js,
+ * storage/cloud-data.js (only to ask whether dates and descriptions reach the cloud).
  *
  * In cloud mode (session.cloud) uploads, renames and deletes go to cloud-sync.js, and the quality
  * setting stays on this device; in local-only mode everything works as before.
@@ -21,7 +22,16 @@ import {
   uploadCloudFiles,
 } from './cloud-sync.js';
 import { button, byId, el } from './dom.js';
-import { WORK_FILTERS, filterWorks, placementCount } from './library.js';
+import {
+  DESCRIPTION_MAX_CHARS,
+  WORK_FILTERS,
+  cleanDate,
+  cleanDescription,
+  filterWorks,
+  placementCount,
+  plaqueAfterDate,
+} from './library.js';
+import { workDetailsInCloud } from './storage/cloud-data.js';
 import { showThumbnail } from './media.js';
 import { session, state } from './state.js';
 import { makeId } from './util.js';
@@ -222,7 +232,8 @@ function editWork(workId) {
 }
 
 /**
- * The editor of one work: a large picture, name, year or age, where it is shown, and delete.
+ * The editor of one work: a large picture, name, year or age, date, description, where it is
+ * shown, and delete.
  *
  * @param {Work} work Work being edited.
  * @returns {void}
@@ -235,7 +246,8 @@ function renderWorkEditor(work) {
     : work.t === 'i'
       ? 'עוד לא בגלריה. כדי לתלות: "מצב עריכה", ואז לוחצים על קיר.'
       : 'עוד לא בגלריה. כדי להציג: "מצב עריכה", לוחצים על הרצפה ובוחרים מעמד.';
-  byId('we').replaceChildren(
+  /** @type {Array<HTMLElement|null>} */
+  const parts = [
     el('p', {}, [button('→ חזרה ליצירות', () => editWork(null))]),
     el('div', { className: 'we-pic' }, [work.t === 'i' ? thumbnailImage(work) : '🗿']),
     el('label', {}, [
@@ -254,6 +266,28 @@ function renderWorkEditor(work) {
         on: { change: (event) => renameWork(work.id, 'y', event.target.value) },
       }),
     ]),
+    el('label', {}, [
+      'תאריך (לא חובה)',
+      el('input', {
+        attrs: { id: 'we-date', type: 'date', max: '2200-12-31' },
+        props: { value: work.dt || '' },
+        on: { change: (event) => setWorkDate(work.id, event.target.value) },
+      }),
+    ]),
+    el('label', {}, [
+      'תיאור (לא חובה)',
+      el('textarea', {
+        attrs: { id: 'we-desc', rows: '3', maxlength: String(DESCRIPTION_MAX_CHARS) },
+        props: { value: work.ds || '', placeholder: 'למשל: צייר אחרי טיול בים, עם צבעי גואש' },
+        on: { change: (event) => renameWork(work.id, 'ds', cleanDescription(event.target.value)) },
+      }),
+    ]),
+    session.cloud && !workDetailsInCloud()
+      ? el('p', {
+          className: 'm',
+          text: 'תאריך ותיאור נשמרים עכשיו רק במכשיר הזה. כדי לשמור אותם בענן צריך להריץ את עדכון מסד הנתונים 0006.',
+        })
+      : null,
     el('p', { className: 'm', text: where }),
     el('button', {
       className: 'we-delete',
@@ -261,14 +295,16 @@ function renderWorkEditor(work) {
       text: '🗑 מחיקת היצירה',
       on: { click: () => deleteWork(work.id) },
     }),
-  );
+  ];
+  byId('we').replaceChildren(.../** @type {HTMLElement[]} */ (parts.filter(Boolean)));
 }
 
 /**
- * Change a work's name or year. Not recorded in undo history (the library is outside it).
+ * Change a work's name, year, date or description. Not recorded in undo history (the library is
+ * outside it).
  *
  * @param {string} workId Work id.
- * @param {'n'|'y'} field Name or year.
+ * @param {'n'|'y'|'dt'|'ds'} field Name, year or age, date, description.
  * @param {string} value New text.
  * @returns {void}
  */
@@ -282,6 +318,27 @@ function renameWork(workId, field, value) {
   // Keep the grid's card in step without rebuilding the editor under the owner's fingers.
   const card = byId('wl').querySelector(`[data-id="${CSS.escape(workId)}"]`);
   if (card) card.replaceWith(workCard(work));
+}
+
+/**
+ * Set a work's date. An empty plaque gets the date's year (`plaqueAfterDate`), and the year field
+ * on screen shows it at once.
+ *
+ * @param {string} workId Work id.
+ * @param {string} value Value of the date input.
+ * @returns {void}
+ */
+function setWorkDate(workId, value) {
+  const work = state.w.find((candidate) => candidate.id === workId);
+  if (!work) return;
+  const date = cleanDate(value);
+  const plaque = plaqueAfterDate(work.y, date);
+  if (plaque !== work.y) {
+    work.y = plaque;
+    const yearInput = /** @type {HTMLInputElement|null} */ (document.getElementById('we-year'));
+    if (yearInput) yearInput.value = plaque;
+  }
+  renameWork(workId, 'dt', date);
 }
 
 /**

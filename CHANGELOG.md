@@ -5,6 +5,7 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 ## [Unreleased]
 
 ### Added
+- Each work can have a date and a description. Picking a date fills an empty year with the date's year. The description is shown when the work is opened, and the search looks in it too. Needs `supabase/migrations/0006_work_details.sql` for the cloud; without it they stay on the device.
 - The works screen shows the works as a grid of cards, with a search by name or year and filters: all, pictures, sculptures, in the gallery, not in the gallery. Each card says whether the work is shown.
 - Tapping a card opens the work on its own: a large picture, name, year or age, where it is shown, and delete.
 

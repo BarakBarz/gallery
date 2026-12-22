@@ -1,11 +1,19 @@
 // Unit tests for site/src/library.js (search and filters of the works screen, menus stage 2).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { filterWorks, normalizeSearch, placementCount } from '../../site/src/library.js';
+import {
+  cleanDate,
+  cleanDescription,
+  filterWorks,
+  formatDate,
+  normalizeSearch,
+  placementCount,
+  plaqueAfterDate,
+} from '../../site/src/library.js';
 
 const works = [
   { id: 'a', n: 'שֶׁמֶשׁ גדולה', y: '2024', t: 'i', r: 1, d: '' },
-  { id: 'b', n: 'Dog', y: 'גיל 5', t: 'i', r: 1, d: '' },
+  { id: 'b', n: 'Dog', y: 'גיל 5', t: 'i', r: 1, d: '', ds: 'צויר אחרי טיול בים' },
   { id: 'c', n: 'פסל חימר', y: '', t: 'g', d: '' },
 ];
 const artworks = [
@@ -49,4 +57,28 @@ test('filters by kind and by being in the gallery', () => {
 test('search and filter combine', () => {
   assert.equal(ids(filterWorks(works, artworks, pedestals, 'פסל', 'i')), '');
   assert.equal(ids(filterWorks(works, artworks, pedestals, 'פסל', 'g')), 'c');
+});
+
+test('search looks in the description', () => {
+  assert.equal(ids(filterWorks(works, artworks, pedestals, 'טיול', 'all')), 'b');
+});
+
+test('dates: only real days are kept, shown the Israeli way', () => {
+  assert.equal(cleanDate('2024-03-05'), '2024-03-05');
+  assert.equal(cleanDate('2024-02-30'), '');
+  assert.equal(cleanDate('2024-3-5'), '');
+  assert.equal(cleanDate(''), '');
+  assert.equal(formatDate('2024-03-05'), '5.3.2024');
+  assert.equal(formatDate(''), '');
+});
+
+test('a picked date fills an empty plaque with its year, never overwrites one', () => {
+  assert.equal(plaqueAfterDate('', '2024-03-05'), '2024');
+  assert.equal(plaqueAfterDate('גיל 6', '2024-03-05'), 'גיל 6');
+  assert.equal(plaqueAfterDate('', ''), '');
+});
+
+test('descriptions are trimmed and capped at 1000 characters', () => {
+  assert.equal(cleanDescription('  שלום  '), 'שלום');
+  assert.equal(cleanDescription('א'.repeat(1200)).length, 1000);
 });

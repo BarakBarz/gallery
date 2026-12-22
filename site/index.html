@@ -306,8 +306,10 @@
         font-size: 13px;
         opacity: 0.85;
       }
-      #we input {
+      #we input,
+      #we textarea {
         width: 100%;
+        font: inherit;
         min-height: 44px;
         box-sizing: border-box;
         margin-top: 4px;
@@ -707,6 +709,19 @@
       }
       .wv-caption b {
         font-size: 18px;
+      }
+      .wv-date {
+        font-size: 13px;
+        opacity: 0.75;
+      }
+      .wv-desc {
+        max-width: 34em;
+        max-height: 6.5em;
+        overflow-y: auto;
+        margin: 4px 0 0;
+        font-size: 14px;
+        line-height: 1.45;
+        white-space: pre-line; /* keep the owner's line breaks */
       }
       .wv-close {
         position: absolute;

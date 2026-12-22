@@ -339,6 +339,14 @@ async def main():
         await name_input.dispatch_event("change")
         await until(lambda: server.works["img1"]["name"] == "שמש גדולה", 10)
         check("rename saved to the works table", server.works["img1"]["name"] == "שמש גדולה", server.works["img1"]["name"])
+        await page_b.fill("#we-desc", "  צויר בגינה  ")
+        await page_b.dispatch_event("#we-desc", "change")
+        await page_b.fill("#we-date", "2024-03-05")
+        await page_b.dispatch_event("#we-date", "change")
+        await until(lambda: server.works["img1"].get("made_on") == "2024-03-05", 10)
+        check("description and date saved to the works table (migration 0006)",
+              server.works["img1"].get("description") == "צויר בגינה" and server.works["img1"].get("made_on") == "2024-03-05",
+              {k: server.works["img1"].get(k) for k in ("description", "made_on", "year")})
 
         doomed = server.works[new_ids[0]] if new_ids else {}
         await page_b.locator("#we button").first.click()  # back to the grid

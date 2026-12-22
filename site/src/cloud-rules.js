@@ -130,6 +130,8 @@ export function objectPath(workId, hashHex, ext) {
  * @property {string} id Same as Work.id.
  * @property {string} name Same as Work.n.
  * @property {string} year Same as Work.y.
+ * @property {string|null} [made_on] Same as Work.dt ('YYYY-MM-DD'); null when not set.
+ * @property {string} [description] Same as Work.ds.
  * @property {'image'|'model'} kind Work.t 'i' or 'g'.
  * @property {string} path Object path of the file.
  * @property {string|null} [thumb_path] Object path of the thumbnail (images only).
@@ -155,6 +157,9 @@ export function workFromRow(row) {
     bytes: Number(row.bytes) || 0,
   };
   if (row.thumb_path) work.thumb = String(row.thumb_path);
+  // Rows from before migration 0006 have neither column; the work then simply has no date or text.
+  if (row.made_on) work.dt = String(row.made_on).slice(0, 10);
+  if (row.description) work.ds = String(row.description);
   if (row.thumb_bytes) work.thumbBytes = Number(row.thumb_bytes) || 0;
   if (row.ratio !== null && row.ratio !== undefined && Number(row.ratio) > 0) work.r = Number(row.ratio);
   return work;
@@ -171,6 +176,8 @@ export function workToRow(work) {
     id: work.id,
     name: work.n || '',
     year: work.y || '',
+    made_on: work.dt || null,
+    description: work.ds || '',
     kind: work.t === 'g' ? 'model' : 'image',
     path: String(work.path),
     thumb_path: work.thumb || null,
