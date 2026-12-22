@@ -423,13 +423,14 @@ export async function clearCloudCopies() {
  *
  * @param {Blob} source The file, or a blob made from a local save.
  * @param {'i'|'g'} kind Image or GLB model.
- * @param {string} name Work name.
- * @param {string} year Year or age.
+ * @param {{n: string, y: string, dt?: string, ds?: string}} fields Name, year or age, and the
+ *   optional date and description.
  * @param {string} [id] Keep this id (migration); a new one otherwise.
  * @returns {Promise<Work>} The stored work.
  * @throws {Error} With a Hebrew `message` for the owner when the file is refused or the upload fails.
  */
-async function uploadWork(source, kind, name, year, id = makeId()) {
+async function uploadWork(source, kind, fields, id = makeId()) {
+  const { n: name, y: year } = fields;
   /** @type {Work} */
   let work;
   if (kind === 'g') {
@@ -459,6 +460,9 @@ async function uploadWork(source, kind, name, year, id = makeId()) {
       thumbBytes: thumb.blob.size,
     };
   }
+  // Only set when there is a value, like works loaded from rows (workFromRow).
+  if (fields.dt) work.dt = fields.dt;
+  if (fields.ds) work.ds = fields.ds;
   await upsertWorkRow(workToRow(work));
   return work;
 }
@@ -479,18 +483,19 @@ function showProgress(text) {
  * Upload picked files as new works, one by one, with progress. Files that are refused or fail
  * are listed at the end; the others are kept.
  *
- * @param {File[]} files Picked files.
- * @param {'i'|'g'} kind Image or GLB model.
+ * @param {Array<{file: File, kind: 'i'|'g', name: string}>} items Files with their kind and the
+ *   name the owner gave each.
+ * @param {{y: string, dt: string, ds: string}} shared Year or age, date and description for all
+ *   of them (already cleaned, see `batchFields`).
  * @returns {Promise<void>} Resolves when all were tried.
  */
-export async function uploadCloudFiles(files, kind) {
+export async function uploadCloudFiles(items, shared) {
   /** @type {string[]} */
   const problems = [];
   // Ask about a nearly full storage once per batch, not once per file.
   let storageWarned = false;
-  for (let i = 0; i < files.length; i++) {
-    const file = files[i];
-    const name = file.name.replace(/\.[^.]+$/, '');
+  for (let i = 0; i < items.length; i++) {
+    const { file, kind, name } = items[i];
     const check = checkUploadSize(kind, file.size);
     if (!check.ok || (check.warn && !confirm(`${name}: ${check.message}`))) {
       if (!check.ok) problems.push(`${name}: ${check.message}`);
@@ -509,9 +514,9 @@ export async function uploadCloudFiles(files, kind) {
       storageWarned = true;
       if (!confirm(`${room.message} להמשיך?`)) break;
     }
-    showProgress(`מעלה ${i + 1} מתוך ${files.length}: ${name}`);
+    showProgress(`מעלה ${i + 1} מתוך ${items.length}: ${name}`);
     try {
-      state.w.push(await uploadWork(file, kind, name, ''));
+      state.w.push(await uploadWork(file, kind, { ...shared, n: name }));
       writeOfflineCopySoon();
       renderWorksList();
     } catch (err) {
@@ -519,7 +524,7 @@ export async function uploadCloudFiles(files, kind) {
       problems.push(`${name}: ${uploadErrorText(err)}`);
     }
   }
-  showProgress(problems.length ? 'לא הועלו: ' + problems.join(' · ') : files.length ? 'ההעלאה הסתיימה.' : '');
+  showProgress(problems.length ? 'לא הועלו: ' + problems.join(' · ') : items.length ? 'ההעלאה הסתיימה.' : '');
   renderCloudSection();
 }
 
@@ -717,7 +722,12 @@ export async function migrateLocalToCloud() {
     const work = toUpload[i];
     showProgress(`מעלה ${i + 1} מתוך ${toUpload.length}: ${work.n}`);
     try {
-      const stored = await uploadWork(await localWorkBlob(work), work.t, work.n, work.y || '', work.id);
+      const stored = await uploadWork(
+        await localWorkBlob(work),
+        work.t,
+        { n: work.n, y: work.y || '', dt: work.dt, ds: work.ds },
+        work.id,
+      );
       uploadedBytes += (stored.bytes || 0) + (stored.thumbBytes || 0);
       state.w.push(stored);
       writeOfflineCopySoon();

@@ -25,6 +25,7 @@ import { button, byId, el } from './dom.js';
 import {
   DESCRIPTION_MAX_CHARS,
   WORK_FILTERS,
+  batchFields,
   cleanDate,
   cleanDescription,
   filterWorks,
@@ -90,7 +91,7 @@ export function closePanels() {
  * @param {'add'|'lib'|'sp'} id Panel element id.
  * @returns {void}
  */
-function openScreen(id) {
+export function openScreen(id) {
   closePanels();
   byId(id).classList.add('on');
 }
@@ -369,26 +370,28 @@ function deleteWork(workId) {
 }
 
 /**
- * Add uploaded files to the library. Cloud mode: see uploadCloudFiles. Local-only mode: images
- * are resized to 1400 px on the long side and stored as JPEG data URLs; GLB models are stored as
- * raw bytes. Unreadable files are skipped.
+ * Add new works to the library and show the works screen, where progress and the new works
+ * appear. Cloud mode: see uploadCloudFiles. Local-only mode: images are resized to 1400 px on the
+ * long side and stored as JPEG data URLs; GLB models are stored as raw bytes. Unreadable files
+ * are skipped.
  *
- * @param {HTMLInputElement} input File input (cleared afterwards so the same file can be picked again).
- * @param {'i'|'g'} kind Image or GLB model.
- * @returns {Promise<void>} Resolves when all files were read and the state was saved.
+ * @param {Array<{file: File, kind: 'i'|'g', name: string}>} items Files, their kind and name.
+ * @param {import('./library.js').BatchDetails} details Year or age, date and description for all.
+ * @returns {Promise<void>} Resolves when all files were tried and the state was saved.
+ * Side effects: opens #lib, changes state.w, saves.
  */
-async function uploadFiles(input, kind) {
-  if (session.cloud) {
-    const files = Array.from(input.files || []);
-    input.value = '';
-    return uploadCloudFiles(files, kind);
-  }
-  for (const file of Array.from(input.files || [])) {
+export async function uploadNewWorks(items, details) {
+  openScreen('lib');
+  library.editingId = null;
+  renderWorksList();
+  const shared = batchFields(details);
+  if (session.cloud) return uploadCloudFiles(items, shared);
+  for (const { file, kind, name } of items) {
     try {
-      const id = makeId();
-      const name = file.name.replace(/\.[^.]+$/, '');
+      /** @type {Work} */
+      let work;
       if (kind === 'g') {
-        state.w.push({ id, n: name, y: '', t: 'g', d: await file.arrayBuffer() });
+        work = { id: makeId(), n: name, y: shared.y, t: 'g', d: await file.arrayBuffer() };
       } else {
         const bitmap = await createImageBitmap(file);
         const scale = Math.min(1, MAX_IMAGE_SIDE_PX / Math.max(bitmap.width, bitmap.height));
@@ -402,36 +405,24 @@ async function uploadFiles(input, kind) {
           canvas.width,
           canvas.height,
         );
-        state.w.push({
-          id,
+        work = {
+          id: makeId(),
           n: name,
-          y: '',
+          y: shared.y,
           t: 'i',
           r: canvas.width / canvas.height,
           d: canvas.toDataURL('image/jpeg', JPEG_QUALITY),
-        });
+        };
       }
+      if (shared.dt) work.dt = shared.dt;
+      if (shared.ds) work.ds = shared.ds;
+      state.w.push(work);
     } catch {
       // Skip files the browser cannot decode.
     }
   }
-  input.value = '';
   save();
   renderWorksList();
-}
-
-/**
- * Upload what was picked and show the works screen, where progress and the new works appear.
- *
- * @param {HTMLInputElement} input File input.
- * @param {'i'|'g'} kind Image or GLB model.
- * @returns {void}
- */
-function pickedFiles(input, kind) {
-  if (!input.files || !input.files.length) return;
-  openScreen('lib');
-  renderWorksList();
-  uploadFiles(input, kind);
 }
 
 /**
@@ -440,10 +431,6 @@ function pickedFiles(input, kind) {
  * @returns {void}
  */
 export function initSettingsPanel() {
-  const imageInput = /** @type {HTMLInputElement} */ (byId('up-images'));
-  const modelInput = /** @type {HTMLInputElement} */ (byId('up-model'));
-  imageInput.addEventListener('change', () => pickedFiles(imageInput, 'i'));
-  modelInput.addEventListener('change', () => pickedFiles(modelInput, 'g'));
   const editToggle = /** @type {HTMLInputElement} */ (byId('ed'));
   editToggle.addEventListener('change', () => {
     session.editEnabled = editToggle.checked;
@@ -465,6 +452,5 @@ export function initSettingsPanel() {
       renderWorksList();
     });
   }
-  byId('add-open').addEventListener('click', () => openScreen('add'));
   for (const id of ['add-close', 'lib-close', 'sp-close']) byId(id).addEventListener('click', closePanels);
 }

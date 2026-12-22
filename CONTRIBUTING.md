@@ -22,6 +22,7 @@ python3 tests/sculpture.py http://localhost:8080/  # the closer look at a sculpt
 python3 tests/gate.py http://localhost:8080/     # sign-in screens and invite links against a fake Supabase
 python3 tests/cloud.py http://localhost:8080/    # cloud storage, sync, migration against a fake Supabase (needs pillow)
 python3 tests/viewer.py http://localhost:8080/   # Share screen, invite links, viewer mode on a phone, against a fake Supabase
+python3 tests/add.py http://localhost:8080/      # Add screen: review list, shared details, camera button, drag and drop
 PGURL=postgres://... supabase/tests/run_local.sh # migrations + security checks, THROWAWAY Postgres only
 ```
 `npm run format` fixes formatting. CI runs all of the above before every deploy (`.github/workflows/pages.yml`). A push to main whose files already passed in an earlier run, such as merging a checked pull request, deploys without running them again (docs/DECISIONS.md ADR-020). A change that touches only `.md` files runs only the secret scan and deploys nothing (ADR-026).

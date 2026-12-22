@@ -135,3 +135,53 @@ export function plaqueAfterDate(plaque, date) {
   const clean = cleanDate(date);
   return clean ? clean.slice(0, 4) : plaque || '';
 }
+
+/**
+ * Details given once for a whole batch of new works (menus stage 4).
+ *
+ * @typedef {object} BatchDetails
+ * @property {string} y Year or age for the plaque; may be empty.
+ * @property {string} dt Date as typed in a date input; may be empty.
+ * @property {string} ds Description; may be empty.
+ */
+
+/**
+ * Whether a file can become a work, and which kind.
+ *
+ * @param {string} fileName File name, e.g. "sun.JPG".
+ * @param {string} mimeType Type the browser gives, e.g. "image/jpeg" (often empty for GLB).
+ * @returns {'i'|'g'|null} Picture, GLB model, or null for anything else.
+ */
+export function fileKind(fileName, mimeType) {
+  if (/\.glb$/i.test(fileName) || mimeType === 'model/gltf-binary') return 'g';
+  if (String(mimeType || '').startsWith('image/')) return 'i';
+  // Some phones give no type for photos; trust the usual picture extensions then.
+  if (!mimeType && /\.(jpe?g|png|webp|gif|heic|heif|avif)$/i.test(fileName)) return 'i';
+  return null;
+}
+
+/**
+ * The name a new work gets from its file: without the extension, with _ and - as spaces.
+ *
+ * @param {string} fileName File name, e.g. "sun_in-garden.jpg".
+ * @returns {string} "sun in garden".
+ */
+export function nameFromFile(fileName) {
+  return String(fileName || '')
+    .replace(/\.[^.]+$/, '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * The saved fields of a work made from a batch: the plaque, date and description, cleaned. An
+ * empty plaque gets the date's year, as when a date is picked for one work.
+ *
+ * @param {BatchDetails} details What the owner typed once for the batch.
+ * @returns {{y: string, dt: string, ds: string}} Fields to put on every new work.
+ */
+export function batchFields(details) {
+  const dt = cleanDate(details.dt);
+  return { y: plaqueAfterDate(String(details.y || '').trim(), dt), dt, ds: cleanDescription(details.ds) };
+}

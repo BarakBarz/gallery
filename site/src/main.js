@@ -24,6 +24,7 @@ import { IS_COARSE_POINTER, byId, onClick } from './dom.js';
 import { runGate, showAccount } from './gate.js';
 import { showExport, showTemplates } from './layout-io.js';
 import { MAX_FRAME_SECONDS } from './layout.js';
+import { initAddScreen } from './add-screen.js';
 import { initSettingsPanel, openSettings } from './panels.js';
 import { drawPlan, initPlan, openPlan, resizePlanCanvas } from './plan.js';
 import { createDefaultState, migrateSavedState, replaceState, session } from './state.js';
@@ -86,6 +87,7 @@ function boot(account) {
   initControls(historyActions);
   initPlan(historyActions);
   initSettingsPanel();
+  initAddScreen();
   initWorkView();
   onClick('settings-open', openSettings);
   onClick('plan-open', openPlan);

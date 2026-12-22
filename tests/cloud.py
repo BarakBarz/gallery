@@ -315,7 +315,12 @@ async def main():
         big = io.BytesIO()
         Image.new("RGB", (3000, 2000), (40, 120, 200)).save(big, "PNG")
         await page_b.click("#settings-open")
+        await page_b.click("#add-open")
         await page_b.set_input_files("#up-images", files=[{"name": "ציור חדש.png", "mimeType": "image/png", "buffer": big.getvalue()}])
+        check("add: picked file waits in the review list", await page_b.locator("#add-list .add-row").count() == 1)
+        await page_b.fill("#add-year", "גיל 7")
+        await page_b.fill("#add-desc", "מהחופש")
+        await page_b.click("#add-go")
         await wait_for(page_b, "()=>document.getElementById('cloud-progress').textContent.includes('ההעלאה הסתיימה')", 20000)
         new_ids = [i for i in server.works if i not in ("img1", "img2", "g1", "g2")]
         check("upload: one new work row", len(new_ids) == 1, new_ids)
@@ -325,11 +330,17 @@ async def main():
         check("upload: resized to 1600 x 1067 and 400 px thumbnail", up_full and up_full.size == (1600, 1067) and up_thumb.size == (400, 267),
               (up_full and up_full.size, up_thumb and up_thumb.size))
         check("upload: name without extension", row.get("name") == "ציור חדש", row.get("name"))
+        check("upload: shared year and description saved", row.get("year") == "גיל 7" and row.get("description") == "מהחופש",
+              (row.get("year"), row.get("description")))
+        await page_b.click("#add-open")
         await page_b.set_input_files("#up-model", files=[{"name": "scan.glb", "mimeType": "", "buffer": GLB_GREEN}])
+        await page_b.click("#add-go")
         await wait_for(page_b, "()=>S.w.length===6", 20000)
         model_rows = [r for r in server.works.values() if r["kind"] == "model"]
         check("model upload: stored with the GLB type", len(model_rows) == 3 and all(server.objects[r["path"]][1] == "model/gltf-binary" for r in model_rows))
+        await page_b.click("#add-open")
         await page_b.set_input_files("#up-model", files=[{"name": "notes.glb", "mimeType": "", "buffer": b"not a model at all"}])
+        await page_b.click("#add-go")
         await wait_for(page_b, "()=>document.getElementById('cloud-progress').textContent.includes('לא הועלו')", 10000)
         check("a file that is not a GLB is refused", await page_b.evaluate("()=>S.w.length") == 6)
 

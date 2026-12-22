@@ -2,10 +2,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  batchFields,
   cleanDate,
   cleanDescription,
+  fileKind,
   filterWorks,
   formatDate,
+  nameFromFile,
   normalizeSearch,
   placementCount,
   plaqueAfterDate,
@@ -81,4 +84,25 @@ test('a picked date fills an empty plaque with its year, never overwrites one', 
 test('descriptions are trimmed and capped at 1000 characters', () => {
   assert.equal(cleanDescription('  שלום  '), 'שלום');
   assert.equal(cleanDescription('א'.repeat(1200)).length, 1000);
+});
+
+test('which files can become works', () => {
+  assert.equal(fileKind('a.jpg', 'image/jpeg'), 'i');
+  assert.equal(fileKind('a.HEIC', ''), 'i');
+  assert.equal(fileKind('statue.GLB', ''), 'g');
+  assert.equal(fileKind('statue.glb', 'application/octet-stream'), 'g');
+  assert.equal(fileKind('notes.pdf', 'application/pdf'), null);
+  assert.equal(fileKind('notes.txt', ''), null);
+});
+
+test('a work is named after its file', () => {
+  assert.equal(nameFromFile('sun_in-garden.jpg'), 'sun in garden');
+  assert.equal(nameFromFile('שמש.png'), 'שמש');
+  assert.equal(nameFromFile('no-extension'), 'no extension');
+});
+
+test('batch details are cleaned, and a date fills an empty plaque', () => {
+  assert.deepEqual(batchFields({ y: '', dt: '2024-03-05', ds: '  ים ' }), { y: '2024', dt: '2024-03-05', ds: 'ים' });
+  assert.deepEqual(batchFields({ y: ' גיל 6 ', dt: '', ds: '' }), { y: 'גיל 6', dt: '', ds: '' });
+  assert.deepEqual(batchFields({ y: '', dt: '2024-02-30', ds: '' }), { y: '', dt: '', ds: '' });
 });
