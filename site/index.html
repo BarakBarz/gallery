@@ -193,6 +193,112 @@
         font-size: 18px;
         cursor: pointer;
       }
+      /* Add screen: pick buttons, then the review list (add-screen.js). */
+      #add-review,
+      #add.reviewing #add-pick {
+        display: none;
+      }
+      #add.reviewing #add-review {
+        display: block;
+      }
+      #add-count {
+        font-weight: 700;
+        margin: 4px 0;
+      }
+      #add-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin: 8px 0;
+      }
+      .add-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .add-row .add-pic {
+        flex: none;
+        width: 56px;
+        height: 56px;
+        border-radius: 8px;
+        overflow: hidden;
+        background: #2b1f18;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 26px;
+      }
+      .add-row img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .add-row input {
+        flex: 1;
+        min-width: 0;
+        min-height: 44px;
+      }
+      .add-row button {
+        flex: none;
+        width: 44px;
+        min-height: 44px;
+      }
+      .add-more {
+        display: inline-block;
+      }
+      /* "#add" beats ".panel label" (inline-block), so each field gets its own full-width line. */
+      #add .add-field {
+        display: block;
+        margin-top: 10px;
+        font-size: 13px;
+        opacity: 0.9;
+      }
+      #add .add-field input,
+      #add .add-field textarea {
+        display: block;
+        width: 100%;
+        min-height: 44px;
+        box-sizing: border-box;
+        margin-top: 4px;
+        font: inherit;
+      }
+      .add-actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 16px;
+      }
+      .add-actions #add-go {
+        flex: 1;
+        background: var(--ac);
+        color: var(--bg);
+        font-weight: 700;
+      }
+      .add-actions #add-cancel {
+        min-height: 48px;
+      }
+      /* Dropping files on a computer: a full-window hint while a file is dragged over. */
+      #drop {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 60;
+        pointer-events: none;
+        background: #000a;
+        align-items: center;
+        justify-content: center;
+      }
+      #drop span {
+        padding: 28px 36px;
+        border: 3px dashed var(--ac);
+        border-radius: 18px;
+        font-size: 22px;
+      }
+      body.dropping #drop {
+        display: flex;
+      }
+      .desk-only {
+        display: none;
+      }
       /* Works screen: search, filter chips and a grid of cards. */
       #lib-q {
         width: 100%;
@@ -831,6 +937,17 @@
         display: none;
       }
       /* Wide screens: the menu is a rail at the right, and its screens open beside it. */
+      /* The camera button only helps where there is a camera to point: touch devices. */
+      @media (pointer: fine) {
+        .phone-only {
+          display: none !important;
+        }
+      }
+      @media (pointer: fine) and (min-width: 900px) {
+        .desk-only {
+          display: block;
+        }
+      }
       @media (min-width: 900px) and (min-height: 500px) {
         #nav {
           inset: 0 0 0 auto;
@@ -911,9 +1028,37 @@
         <h2>הוספה</h2>
         <button id="add-close">✕ סגור</button>
       </div>
-      <label class="b big">🖼 תמונות (2D)<input id="up-images" type="file" accept="image/*" multiple hidden /></label>
-      <label class="b big">🗿 מודל תלת מימד (GLB)<input id="up-model" type="file" accept=".glb" hidden /></label>
+      <div id="add-pick">
+        <label class="b big">🖼 תמונות (2D)<input id="up-images" type="file" accept="image/*" multiple hidden /></label>
+        <label class="b big phone-only"
+          >📷 צילום יצירה<input id="up-camera" type="file" accept="image/*" capture="environment" hidden
+        /></label>
+        <label class="b big"
+          >🗿 מודל תלת מימד (GLB)<input id="up-model" type="file" accept=".glb" multiple hidden
+        /></label>
+        <p class="m desk-only">אפשר גם לגרור תמונות וקובצי GLB לחלון.</p>
+      </div>
+      <!-- After picking: name each work, give shared details once, upload (add-screen.js). -->
+      <div id="add-review">
+        <p id="add-count"></p>
+        <p id="add-skipped" class="m" role="status"></p>
+        <div id="add-list"></div>
+        <label class="b add-more"
+          >＋ עוד קבצים<input id="up-more" type="file" accept="image/*,.glb" multiple hidden
+        /></label>
+        <h3>פרטים לכולן (לא חובה)</h3>
+        <label class="add-field">שנה או גיל<input id="add-year" placeholder="למשל: 2024 או גיל 6" /></label>
+        <label class="add-field">תאריך<input id="add-date" type="date" max="2200-12-31" /></label>
+        <label class="add-field"
+          >תיאור<textarea id="add-desc" rows="2" placeholder="למשל: ציורים מהחופש הגדול"></textarea>
+        </label>
+        <div class="add-actions">
+          <button id="add-go" class="big"></button>
+          <button id="add-cancel">ביטול</button>
+        </div>
+      </div>
     </div>
+    <div id="drop" aria-hidden="true"><span>שחררו כאן כדי להוסיף יצירות</span></div>
     <!-- The works library: names, years, delete. -->
     <div id="lib" class="panel screen">
       <div class="panel-head">

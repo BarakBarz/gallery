@@ -261,7 +261,7 @@ async def main():
         # Settings: only quality and sign-out.
         await guest.click("#settings-open")
         await guest.wait_for_timeout(300)
-        for sel in ("#up-images", "#up-model", "#ed", "#wl", "#share-open", "#migrate", "label.b"):
+        for sel in ("#up-images", "#up-camera", "#up-model", "#add-go", "#ed", "#wl", "#share-open", "#migrate", "label.b"):
             check(f"viewer settings: {sel} not shown", not await visible(guest, sel))
         check("viewer settings: quality and sign-out shown", await visible(guest, "#qs") and await visible(guest, "#sign-out"))
         await guest.screenshot(path=str(OUT / "viewer_settings_phone.png"))

@@ -44,6 +44,8 @@ The plan screenshot sometimes shows a faint 150 px circle around the mouse (the 
 Screenshots: `tests/out/cloud_*.png`, including phone-sized ones.
 
 ## Share screen and viewer mode
+`add.py` (same setup and arguments, local-only mode) tests menus stage 4. On a phone-sized touch screen: the camera button shows; three pictures and a PDF are picked, the PDF is left out with a note; names come from the file names (`_` and `-` become spaces); one is renamed and one removed; a shared date and description go on both new works, an empty year takes the date's year, and they survive a reload. On a desktop: no camera button, the drop hint shows while files are dragged over the window, dropped pictures and GLB files wait in the list, and cancel empties it. Screenshots: `tests/out/add_*.png`.
+
 `viewer.py` (same setup and arguments) uses the same fake as `cloud.py`, which also answers the invite and viewer tables and `redeem_invite_status`, with each browser being the email it signed in with:
 - The admin uploads a small gallery, creates a link for 2 people in the Share screen, and copies it. Only the SHA-256 hash reaches the server; the label is cleaned; the link is gone when the panel closes.
 - **Check 10:** a guest opens the link on a phone-sized touch screen, signs in with a code and lands in viewer mode. They walk with the joystick, look by dragging, switch to third person and back, tap the painting and see it large (full image, name and year), and long-press without getting a menu. Undo, redo, the 🖼 menu, upload, edit mode, the works list, the Share and migration buttons and every plan tool are hidden; quality and sign-out are shown; dragging a room on the map only pans. Nothing is written to the cloud.
