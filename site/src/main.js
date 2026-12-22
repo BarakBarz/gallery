@@ -22,7 +22,7 @@ import { readBackendConfig } from './auth-rules.js';
 import { startCloud } from './cloud-sync.js';
 import { IS_COARSE_POINTER, byId, onClick } from './dom.js';
 import { runGate, showAccount } from './gate.js';
-import { showExport, showTemplates } from './layout-io.js';
+import { showTemplates } from './layout-io.js';
 import { MAX_FRAME_SECONDS } from './layout.js';
 import { initAddScreen } from './add-screen.js';
 import { initSettingsPanel, openSettings } from './panels.js';
@@ -91,8 +91,7 @@ function boot(account) {
   initWorkView();
   onClick('settings-open', openSettings);
   onClick('plan-open', openPlan);
-  onClick('templates-open', showTemplates);
-  onClick('export-open', showExport);
+  onClick('templates-open', () => showTemplates());
   addEventListener('resize', resizeAll);
   installTestHooks();
 

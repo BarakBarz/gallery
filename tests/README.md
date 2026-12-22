@@ -1,6 +1,6 @@
 # Tests
 
-`smoke.py` drives the app in headless Chrome (local-only mode) and checks the plan editor, undo/redo, art following rooms, templates, export/import and quality switching. It also saves screenshots to `tests/out/`; open them and look, because a green run does not mean it looks right.
+`smoke.py` drives the app in headless Chrome (local-only mode) and checks the plan editor, undo/redo, art following rooms, templates, export/import and quality switching, and (menus stage 6) the room chips, the room sheet's floor and pillar buttons (the pillar in one undo step) and choosing a template on the templates screen. It also saves screenshots to `tests/out/`; open them and look, because a green run does not mean it looks right.
 
 ```
 npm ci                                   # one time, in the repo root (installs three@0.128.0 among the dev tools)

@@ -1,9 +1,9 @@
 // @ts-check
 /**
- * @file Plan editor menus for whole layouts: choose a template, export the layout as JSON
- * (copy or view), import a layout from a file or pasted text.
+ * @file Plan editor screen for whole layouts ("תבניות וגיבוי", menus stage 6): choose a template
+ * from small drawings of it, and back up the layout as JSON (copy, load from a file or text).
  *
- * Owns: the templates menu and the export/import menu, both shown in the menu panel (#mp).
+ * Owns: the templates and backup screen, shown in the menu panel (#mp).
  * Must not: validate layouts itself (layout.validateLayoutImport does).
  * Depends on: state.js, layout.js, app.js, panels.js, plan.js, dom.js.
  */
@@ -16,15 +16,106 @@ import { fitView } from './plan.js';
 import { session, state } from './state.js';
 
 /**
- * Show the templates menu.
+ * Template chosen on the screen but not applied yet.
  *
- * @returns {void}
+ * @type {string|null}
  */
-export function showTemplates() {
+let chosenTemplate = null;
+
+/** SVG namespace, for the template drawings. */
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * A small top-down drawing of a layout: one rectangle per room, corridors darker.
+ *
+ * @param {import('./state.js').Layout} layout Layout to draw.
+ * @returns {SVGSVGElement} The drawing, scaled to fit its box.
+ */
+function layoutDrawing(layout) {
+  const rooms = layout.rooms;
+  const minX = Math.min(...rooms.map((room) => room.x));
+  const minZ = Math.min(...rooms.map((room) => room.z));
+  const maxX = Math.max(...rooms.map((room) => room.x + room.w));
+  const maxZ = Math.max(...rooms.map((room) => room.z + room.d));
+  const svg = /** @type {SVGSVGElement} */ (document.createElementNS(SVG_NS, 'svg'));
+  // A 1 m margin so the outline is not cut at the edges.
+  svg.setAttribute('viewBox', `${minX - 1} ${minZ - 1} ${maxX - minX + 2} ${maxZ - minZ + 2}`);
+  svg.setAttribute('aria-hidden', 'true');
+  for (const room of rooms) {
+    const rect = document.createElementNS(SVG_NS, 'rect');
+    rect.setAttribute('x', String(room.x));
+    rect.setAttribute('y', String(room.z));
+    rect.setAttribute('width', String(room.w));
+    rect.setAttribute('height', String(room.d));
+    rect.setAttribute('fill', room.k === 'cor' ? '#4a5560' : '#6b5442');
+    rect.setAttribute('stroke', '#f3e9dc');
+    rect.setAttribute('stroke-width', String(Math.max(maxX - minX, maxZ - minZ) / 60));
+    svg.appendChild(rect);
+  }
+  return svg;
+}
+
+/**
+ * Show the templates and backup screen. With `openBackup`, the backup part is shown open.
+ *
+ * @param {boolean} [openBackup] Open the backup part (used by showExport).
+ * @returns {void}
+ * Side effects: fills #mp.
+ */
+export function showTemplates(openBackup = false) {
+  const shown = state.a.length + state.p.length;
+  const cards = Object.keys(TEMPLATES).map((key) => {
+    const card = el('button', {
+      className: 'tpl' + (key === chosenTemplate ? ' on' : ''),
+      attrs: { 'data-tpl': key, 'aria-pressed': String(key === chosenTemplate) },
+      on: {
+        click: () => {
+          chosenTemplate = key;
+          showTemplates(openBackup);
+        },
+      },
+    });
+    card.append(layoutDrawing(TEMPLATES[key].build()), el('span', { text: TEMPLATES[key].name }));
+    return card;
+  });
+  const json = JSON.stringify(
+    { type: 'gallery-layout', v: 1, rooms: state.L.rooms, doors: state.L.doors || [] },
+    null,
+    1,
+  );
+  const fileInput = el('input', {
+    attrs: { type: 'file', accept: '.json,application/json', hidden: true },
+    on: { change: (event) => importFromFile(event.target) },
+  });
   showPanel([
-    el('b', { text: 'תבניות' }),
-    el('p', { className: 'm', text: 'החלפת תבנית מסירה את היצירות התלויות. אפשר לבטל עם ↶.' }),
-    ...Object.keys(TEMPLATES).map((key) => el('p', {}, [button(TEMPLATES[key].name, () => applyTemplate(key))])),
+    el('div', { className: 'panel-head' }, [el('h2', { text: 'תבניות וגיבוי' })]),
+    el('div', { className: 'tpl-grid' }, cards),
+    el('p', {
+      className: 'm',
+      text: shown
+        ? 'החלפת תבנית מורידה את היצירות מהקירות ומהבסיסים. הן נשארות ביצירות, ואפשר לבטל עם ↶.'
+        : 'החלפת תבנית מחליפה את כל החדרים. אפשר לבטל עם ↶.',
+    }),
+    el('button', {
+      className: 'tpl-go',
+      attrs: chosenTemplate ? {} : { disabled: true },
+      text: chosenTemplate ? `החלפה ל"${TEMPLATES[chosenTemplate].name}"` : 'בוחרים תבנית למעלה',
+      on: { click: () => chosenTemplate && applyTemplate(chosenTemplate) },
+    }),
+    el('details', { className: 'mp-more', props: { open: openBackup } }, [
+      el('summary', { text: 'גיבוי המבנה' }),
+      el('p', { className: 'm', text: 'חדרים, מידות, פתחים, צבעים וסגנונות. בלי תמונות ובלי יצירות.' }),
+      el('div', { className: 'backup-buttons' }, [
+        button('📋 העתקה', copyExport),
+        el('label', { className: 'b' }, ['📂 טעינה מקובץ', fileInput]),
+      ]),
+      el('details', { className: 'mp-more' }, [
+        el('summary', { text: 'טעינה מטקסט' }),
+        el('textarea', { id: 'ex', attrs: { rows: 6, 'aria-label': 'טקסט המבנה' }, props: { value: json } }),
+        el('p', {}, [button('⬆ טעינה מהטקסט', importFromText)]),
+      ]),
+      el('p', { id: 'exm', className: 'm', attrs: { role: 'status' } }),
+    ]),
   ]);
 }
 
@@ -41,6 +132,7 @@ export function applyTemplate(key) {
   state.p = [];
   session.selectedRoomId = null;
   commitPlanEdit(before);
+  chosenTemplate = null;
   fitView();
   closePanels();
 }
@@ -57,34 +149,13 @@ function showImportMessage(text) {
 }
 
 /**
- * Show the export/import menu with the current layout as JSON in a text box.
- * The file holds rooms and doors only, no images or artworks (docs/DATA-MODEL.md).
+ * Show the backup part of the templates screen, with the current layout as JSON in a text box.
+ * The text holds rooms and doors only, no images or artworks (docs/DATA-MODEL.md).
  *
  * @returns {void}
  */
 export function showExport() {
-  const json = JSON.stringify(
-    { type: 'gallery-layout', v: 1, rooms: state.L.rooms, doors: state.L.doors || [] },
-    null,
-    1,
-  );
-  const fileInput = el('input', {
-    attrs: { type: 'file', accept: '.json,application/json', hidden: true },
-    on: { change: (event) => importFromFile(event.target) },
-  });
-  showPanel([
-    el('b', { text: 'ייצוא וייבוא של המבנה' }),
-    el('p', { className: 'm', text: 'חדרים, מידות, פתחים, צבעים וסגנונות. בלי תמונות ובלי יצירות.' }),
-    el('textarea', { id: 'ex', attrs: { rows: 8 }, props: { value: json } }),
-    el('p', {}, [
-      button('📋 העתק', copyExport),
-      ' ',
-      el('label', { className: 'b' }, ['📂 טען מקובץ', fileInput]),
-      ' ',
-      button('⬆ טען מהטקסט', importFromText),
-    ]),
-    el('p', { id: 'exm', className: 'm' }),
-  ]);
+  showTemplates(true);
 }
 
 /**
