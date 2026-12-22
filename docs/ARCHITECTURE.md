@@ -129,7 +129,7 @@ Only with a backend configured. SPEC.md section 3 is the flow; this is where eac
 | Module | Kind | Owns |
 |---|---|---|
 | `util.js` | pure | `makeId`, `deepCopy`, `clamp` |
-| `library.js` | pure | search and filters of the works screen, where a work is shown |
+| `library.js` | pure | search and filters of the works screen, where a work is shown, cleaning dates and descriptions, batch details, the order of "הבאה" in the closer look (`galleryOrder`) |
 | `auth-rules.js` | pure | `readBackendConfig`, email and code checks, `parseRole`, `authErrorMessage`, `urlWithoutAuthParams` |
 | `invite-rules.js` | pure | invite token and hash, `inviteLink`, `readInviteFragment`, `clampMaxUses`, `cleanLabel`, `inviteState`, `parseRedeemReason`, `redeemMessage` |
 | `error-rules.js` | pure | `classifyCloudError`, `cloudErrorMessage`, `saveErrorText`, `viewerErrorText`, `checkStorageRoom`, `quotaWarnings` |

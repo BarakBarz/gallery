@@ -8,10 +8,12 @@ import {
   fileKind,
   filterWorks,
   formatDate,
+  galleryOrder,
   nameFromFile,
   normalizeSearch,
   placementCount,
   plaqueAfterDate,
+  stepPlacement,
 } from '../../site/src/library.js';
 
 const works = [
@@ -105,4 +107,28 @@ test('batch details are cleaned, and a date fills an empty plaque', () => {
   assert.deepEqual(batchFields({ y: '', dt: '2024-03-05', ds: '  ים ' }), { y: '2024', dt: '2024-03-05', ds: 'ים' });
   assert.deepEqual(batchFields({ y: ' גיל 6 ', dt: '', ds: '' }), { y: 'גיל 6', dt: '', ds: '' });
   assert.deepEqual(batchFields({ y: '', dt: '2024-02-30', ds: '' }), { y: '', dt: '', ds: '' });
+});
+
+test('closer look order: room by room, works before sculptures, deleted works skipped', () => {
+  const rooms = [{ id: 'r1' }, { id: 'r2' }];
+  const arts = [
+    { id: 'a1', w: 'a', rid: 'r2' },
+    { id: 'a2', w: 'b', rid: 'r1' },
+    { id: 'a3', w: 'gone', rid: 'r1' },
+  ];
+  const peds = [
+    { id: 'p1', m: 'c', rid: 'r1' },
+    { id: 'p2', m: null, rid: 'r1' },
+  ];
+  const order = galleryOrder(rooms, arts, peds, works);
+  assert.deepEqual(order, [
+    { kind: 'art', id: 'a2' },
+    { kind: 'ped', id: 'p1' },
+    { kind: 'art', id: 'a1' },
+  ]);
+  assert.deepEqual(stepPlacement(order, 'art', 'a2', 1), { placement: { kind: 'ped', id: 'p1' }, position: 2 });
+  assert.deepEqual(stepPlacement(order, 'art', 'a2', -1), { placement: { kind: 'art', id: 'a1' }, position: 3 });
+  assert.deepEqual(stepPlacement(order, 'art', 'a1', 1), { placement: { kind: 'art', id: 'a2' }, position: 1 });
+  assert.equal(stepPlacement(order, 'art', 'nope', 1), null);
+  assert.equal(stepPlacement([{ kind: 'art', id: 'x' }], 'art', 'x', 1), null);
 });

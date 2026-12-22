@@ -1004,6 +1004,38 @@
         user-select: text;
         -webkit-user-select: text;
       }
+      .share-uses {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .share-uses .seg button {
+        min-height: 44px;
+      }
+      #share .share-other {
+        flex-direction: row;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        opacity: 0.85;
+      }
+      #share-uses {
+        width: 5.5em;
+        min-height: 40px;
+      }
+      #share-label {
+        min-height: 44px;
+        font-size: 16px;
+      }
+      .share-send {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .share-send button {
+        flex: 1 1 40%;
+        min-height: 48px;
+      }
       .share-row {
         display: flex;
         gap: 8px;
@@ -1036,7 +1068,30 @@
       #work-view[hidden] {
         display: none;
       }
+      /* "הקודמת" and "הבאה" under the caption (work-view.js). */
+      .wv-nav {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        z-index: 21;
+      }
+      .wv-nav button {
+        min-height: 44px;
+        min-width: 104px;
+      }
+      .wv-count {
+        font-size: 13px;
+        opacity: 0.75;
+        min-width: 4.5em;
+        text-align: center;
+      }
+      #work-view:not(.wv-3d) {
+        /* Sideways swipes are ours (next and previous); the page may still scroll up and down. */
+        touch-action: pan-y;
+      }
       #work-view img {
+        -webkit-user-drag: none;
         max-width: 100%;
         max-height: calc(100% - 70px);
         object-fit: contain;
@@ -1257,6 +1312,13 @@
         #sp {
           inset: 0 180px 0 auto;
           width: 380px;
+          max-height: none;
+          border-radius: 0;
+        }
+        /* Sharing holds two lists and long links: a little wider than the other side panels. */
+        #share {
+          inset: 0 180px 0 auto;
+          width: 440px;
           max-height: none;
           border-radius: 0;
         }

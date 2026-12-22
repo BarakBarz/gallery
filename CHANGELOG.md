@@ -5,6 +5,8 @@ All notable changes to this project are recorded here. Format: [Keep a Changelog
 ## [Unreleased]
 
 ### Added
+- The closer look has "→ הקודמת" and "הבאה ←", with "2 מתוך 12": they go through every work and sculpture on display, room by room. Also the arrow keys, and a sideways swipe on a picture (right to left, like a Hebrew book).
+- Sharing: "כמה אנשים" as one tap on 1, 2, 5 or 10 (any other number still possible), a big "📤 שליחה" button for the new link on phones, working links listed first, and the counts in the headings. On a wide screen sharing opens at the side.
 - Building editor: a row of room chips under the top bar selects a room by name and brings it to the middle; "כל המבנה" shows everything. A selected room shows as a card with its size, "עריכת החדר" and "כניסה". Editing a room is one sheet with labeled fields and one-tap choices for floor, ceiling and the center pillar. On a wide screen the sheet sits at the side of the plan.
 - "תבניות וגיבוי" shows a small drawing of each template; pick one, then "החלפה". Backing up the layout (copy, load from a file or text) moved into the same screen; the separate "ייצוא" button is gone.
 - A figure that really walks (Phase 9). In third person ("🧍 גוף שלישי") the simple doll is replaced by a real figure that stands, walks and runs, with its steps matched to how fast it moves so the feet do not slide. It speeds up and stops in a fraction of a second, turns smoothly toward where it walks, and slows its steps when it walks into a wall. The camera follows it smoothly and still never goes through a wall; when the camera has to come very close, the figure turns see-through so it does not block the view.
