@@ -1,6 +1,12 @@
 # Virtual Gallery: guide for Claude Code
 
-Read this file and SPEC.md fully before changing anything. SPEC.md is the source of truth for what to build and in which order.
+Read this file, then use `MAP.md` (next section) to find what else to read. SPEC.md is the source of truth for what to build and in which order; read only the section your task needs.
+
+## Read only what the map names
+- Before any task, read the two indexes at the top of `MAP.md`, then only the section of your task. Open only the files, functions and doc sections that it names. The commands are at the top of `MAP.md`.
+- If the map is not enough, search first (`grep`), then open the smallest part that answers the question. Then fix the map.
+- Update `MAP.md` in the same commit as the code when you add, move, rename or delete a file, a main function, a data field, a dependency or a trap.
+- The map says where things are. It links to `docs/` for how and why. Do not copy facts between them.
 
 ## What this is
 A private 3D virtual gallery of a child's artworks. Visitors walk through rooms and corridors (first person or simple third-person avatar), see 2D works framed on walls and 3D sculptures on pedestals. The owner (admin) edits the building in a top-down plan editor and uploads works. Family and friends only view.
