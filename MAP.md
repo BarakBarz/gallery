@@ -344,7 +344,7 @@ Goal: for each action, know what to read, and read nothing else.
 - **Tests:** `tests/viewer.py`, `tests/gate.py`, `tests/unit/invite-rules.test.js`, `supabase/tests/security_checks.sql`.
 - **Traps:**
   - The database stores only the hash of the token. When the admin creates a link, only the hash is sent.
-  - The guest's browser keeps the raw token in `sessionStorage` during sign-in, then sends it one time, in the body of the redeem request. Never put it in a request URL or a log.
+  - The guest's browser keeps the raw token in `sessionStorage` during sign-in, then sends it in the body of the redeem request. After a network error it keeps the token, so the guest can try again. Never put it in a request URL or a log.
   - The link shows one time only.
   - The database sets the 24 hours. The app does not send it.
 - **Doc:** `SPEC.md` section 3, `docs/ARCHITECTURE.md` section 8b; ADR-006, ADR-021.
