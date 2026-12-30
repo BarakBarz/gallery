@@ -343,7 +343,8 @@ Goal: for each action, know what to read, and read nothing else.
 - **Used by:** `share.js`: `cloud-sync.js` (button in settings). `invite-rules.js`: `gate.js`, `share.js`, `cloud-invites.js`. `cloud-invites.js`: `share.js`, `gate.js`.
 - **Tests:** `tests/viewer.py`, `tests/gate.py`, `tests/unit/invite-rules.test.js`, `supabase/tests/security_checks.sql`.
 - **Traps:**
-  - Never store or log the token. Only its hash leaves the browser.
+  - The database stores only the hash of the token. When the admin creates a link, only the hash is sent.
+  - The guest's browser keeps the raw token in `sessionStorage` during sign-in, then sends it one time, in the body of the redeem request. Never put it in a request URL or a log.
   - The link shows one time only.
   - The database sets the 24 hours. The app does not send it.
 - **Doc:** `SPEC.md` section 3, `docs/ARCHITECTURE.md` section 8b; ADR-006, ADR-021.
